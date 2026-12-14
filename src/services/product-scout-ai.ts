@@ -41,7 +41,7 @@ function parseAssessmentResponse(
     if (!allowedIds.has(id) || !Number.isFinite(relevance)) continue;
     items.push({
       id,
-      match: entry.match === true && relevance >= 60,
+      match: entry.match === true && relevance >= 70,
       relevance: Math.min(100, Math.max(0, relevance)),
       reason: typeof entry.reason === 'string' ? entry.reason.trim().slice(0, 48) : '',
     });
@@ -101,14 +101,14 @@ const SEMANTIC_SYSTEM_PROMPT = `你是 1688 采购选品审核员。你的任务
 
 规则：
 1. 先理解用户查询指向的核心商品、用途和形态。材质相同、用途相近、共用一个字，都不等于同一类商品。
-2. 只把标题明确属于该类目的商品标为 match=true。配件、耗材、替代工具、不同驱动形式的工具应标为 false，除非用户查询本身包含它们。
+2. 只把“主要用途就是该类商品”的标题标为 match=true。相邻用途的手工刀、配件、耗材、替代工具、不同驱动形式的工具应标为 false，即使它能偶尔完成类似动作，除非用户查询本身包含它们。
 3. relevance 为 0-100：85-100 是核心匹配，60-84 是同一商品类型的合理变体，0-59 是错误类目、配件或用途明显不同。
 4. reason 用不超过 24 个汉字说明判断依据。
 5. 必须覆盖输入中的每个候选 id，并且只返回 JSON 对象：
 {"intent":"对用户需求的简短解释","items":[{"id":"候选id","match":true,"relevance":95,"reason":"判断依据"}]}
 
 参考例子：
-- 查询“白钢篆刻刀”：手工石刻、印章篆刻用的白钢刻刀可以匹配；电磨用铣刀、开槽钻头、根雕/核雕电动刀头、手术刀不匹配。
+- 查询“白钢篆刻刀”：主要用于印章篆刻、石刻的白钢手工刻刀可以匹配；木雕刀、核雕刀、版画刀、电磨用铣刀、开槽钻头、根雕电动刀头、手术刀都不匹配。
 - 查询“相机清洁套装”：镜头笔、气吹、清洁布套装可以匹配；相机背带、三脚架不匹配。`;
 
 export async function reviewScoutProductRelevance(
