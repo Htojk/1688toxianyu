@@ -37,6 +37,7 @@ export type RuntimeMessage =
   | { type: 'MANUAL_COMPLETE_TASK'; taskId: string }
   | { type: 'SUPPLEMENT_MAPPING'; mappingId: string; xianyuUrl: string; xianyuItemId?: string }
   | { type: 'OPEN_SIDE_PANEL' }
+  | { type: 'OPEN_AUTO_SELECT' }
   | ({ type: 'AUTO_SELECT_PRODUCTS' } & AutoSelectionRequest)
   // 以下为页面/后台内部消息
   | { type: 'PING' }

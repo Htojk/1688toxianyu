@@ -8,6 +8,7 @@ import { log } from '@/services/logger';
 import { getSettings } from '@/services/config-service';
 import { autoSelectProducts } from '@/services/product-scout-service';
 import { read1688PricingInTab } from '@/services/source-pricing-service';
+import { STORAGE_KEYS } from '@/shared/constants';
 import { ScoutError } from '@/shared/product-scout';
 import {
   cancelTask,
@@ -68,11 +69,21 @@ async function captureFailureScreenshot(tabId: number | undefined, taskId: strin
   }
 }
 
-async function openSidePanel(sender: chrome.runtime.MessageSender): Promise<ApiResponse> {
+type SidePanelTab = 'progress' | 'auto-select';
+
+async function requestSidePanelTab(tab: SidePanelTab): Promise<void> {
+  await chrome.storage.local.set({ [STORAGE_KEYS.sidePanelTab]: tab }).catch(() => undefined);
+}
+
+async function openSidePanel(
+  sender: chrome.runtime.MessageSender,
+  preferredTab: SidePanelTab = 'auto-select',
+): Promise<ApiResponse> {
   const windowId = sender.tab?.windowId;
   try {
     if (windowId !== undefined && chrome.sidePanel?.open) {
       await chrome.sidePanel.open({ windowId });
+      await requestSidePanelTab(preferredTab);
       return { ok: true };
     }
   } catch (err) {
@@ -84,6 +95,7 @@ async function openSidePanel(sender: chrome.runtime.MessageSender): Promise<ApiR
   } catch {
     // 忽略角标失败
   }
+  await requestSidePanelTab(preferredTab);
   return { ok: true, data: { fallback: true, message: '请点击浏览器工具栏的插件图标打开侧边栏' } };
 }
 
@@ -128,7 +140,7 @@ async function routeMessage(message: RuntimeMessage, sender: chrome.runtime.Mess
     }
     case 'START_TASK': {
       const result = await startTask(message.taskId, message.payload, sender.tab?.id);
-      if (result.ok) void openSidePanel(sender);
+      if (result.ok) void openSidePanel(sender, 'progress');
       return result;
     }
     case 'PAGE_READY':
@@ -165,7 +177,9 @@ async function routeMessage(message: RuntimeMessage, sender: chrome.runtime.Mess
     case 'SUPPLEMENT_MAPPING':
       return supplementMappingAndSync(message.mappingId, message.xianyuUrl, message.xianyuItemId);
     case 'OPEN_SIDE_PANEL':
-      return openSidePanel(sender);
+      return openSidePanel(sender, 'progress');
+    case 'OPEN_AUTO_SELECT':
+      return openSidePanel(sender, 'auto-select');
     case 'AUTO_SELECT_PRODUCTS': {
       try {
         return {

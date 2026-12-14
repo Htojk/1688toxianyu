@@ -1,9 +1,9 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { ProgressView } from './progress-view';
 import { MappingTable } from './mapping-table';
 import { SettingsView } from './settings-view';
 import { AutoSelectView } from './auto-select-view';
-import { EXTENSION_NAME } from '@/shared/constants';
+import { EXTENSION_NAME, STORAGE_KEYS } from '@/shared/constants';
 
 type TabKey = 'progress' | 'auto-select' | 'mappings' | 'settings';
 
@@ -14,8 +14,36 @@ const TABS: { key: TabKey; label: string }[] = [
   { key: 'settings', label: '设置' },
 ];
 
+function isTabKey(value: unknown): value is TabKey {
+  return value === 'progress' || value === 'auto-select' || value === 'mappings' || value === 'settings';
+}
+
 export function App() {
-  const [tab, setTab] = useState<TabKey>('progress');
+  const [tab, setTab] = useState<TabKey>('auto-select');
+
+  useEffect(() => {
+    let active = true;
+    void chrome.storage.local.get(STORAGE_KEYS.sidePanelTab).then((stored) => {
+      if (!active) return;
+      const requested = stored[STORAGE_KEYS.sidePanelTab];
+      if (isTabKey(requested)) setTab(requested);
+      void chrome.storage.local.remove(STORAGE_KEYS.sidePanelTab);
+    });
+
+    const listener = (
+      changes: Record<string, chrome.storage.StorageChange>,
+      area: string,
+    ) => {
+      if (area !== 'local') return;
+      const requested = changes[STORAGE_KEYS.sidePanelTab]?.newValue;
+      if (isTabKey(requested)) setTab(requested);
+    };
+    chrome.storage.onChanged.addListener(listener);
+    return () => {
+      active = false;
+      chrome.storage.onChanged.removeListener(listener);
+    };
+  }, []);
 
   return (
     <div className="app">

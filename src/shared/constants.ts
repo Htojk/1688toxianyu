@@ -9,6 +9,7 @@ export const STORAGE_KEYS = {
   activeTaskSummary: 'activeTaskSummary',
   lastTaskId: 'lastTaskId',
   taskTab: 'taskTab',
+  sidePanelTab: 'requestedSidePanelTab',
 } as const;
 
 export const TAOBAO_HOME_URL = 'https://s.taobao.com/';
