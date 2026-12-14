@@ -30,7 +30,7 @@ export default defineConfig({
     name: '闲鱼自动铺货助手',
     description:
       '从 1688 采集商品，经淘宝图搜与买家秀采集，生成闲鱼文案并自动填写发布页；发布由用户人工确认。',
-    version: '0.1.1',
+    version: '0.1.2',
     permissions: ['storage', 'tabs', 'scripting', 'sidePanel', 'alarms', 'activeTab'],
     host_permissions: [
       'https://*.1688.com/*',

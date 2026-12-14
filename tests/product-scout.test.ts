@@ -11,6 +11,7 @@ import {
   parseScoutShipping,
 } from '@/adapters/alibaba-1688-scout';
 import {
+  build1688SearchUrl,
   mergeScoutProduct,
   pickDiverseTopProducts,
   scoreScoutProductsForQuery,
@@ -40,6 +41,8 @@ describe('1688 选品指标解析', () => {
   it('解析销量、价格、运费和比例', () => {
     expect(parseScoutSales('已售 1.2万+件')).toMatchObject({ count: 12000 });
     expect(parseScoutSales('3千+人付款')).toMatchObject({ count: 3000 });
+    expect(parseScoutSales('全网3100+件')).toMatchObject({ count: 3100 });
+    expect(parseScoutSales('40+件')).toMatchObject({ count: 40 });
     expect(parseScoutPriceRange('¥35.50-42.80 运费 ¥6')).toEqual({ min: 35.5, max: 42.8 });
     expect(parseScoutShipping('48小时发货 包邮')).toBe(0);
     expect(parseScoutShipping('运费 ¥6')).toBe(6);
@@ -93,6 +96,28 @@ describe('1688 选品指标解析', () => {
       price: 28.8,
       salesCount: 3000,
       shippingCost: 0,
+    });
+  });
+
+  it('从新版卡片标题节点提取商品名，不把服务评分和店铺名当成标题', () => {
+    const win = new Window({ url: 'https://s.1688.com/selloffer/offer_search.htm?keywords=白钢篆刻刀&charset=utf8' });
+    win.document.body.innerHTML = `
+      <a class="offerCard--dMshu5T4" href="https://detail.1688.com/offer/2001.html">
+        <div class="hoverPanel--x">淮安测试商贸有限公司 综合服务 采购咨询 4.0 物流时效 3.4</div>
+        <div class="titleText--abc">白钢篆刻刀 平口3*8MM 手工石刻印章刀</div>
+        <div class="price--abc">¥6.20</div>
+        <div class="sales--abc">400+件</div>
+        <div class="companyName--abc">淮安测试商贸有限公司</div>
+        <div>退货包运费 先采后付 回头率49% 好评率100%的口碑商品</div>
+      </a>`;
+    const extracted = extract1688ScoutProducts(win.document as unknown as Document);
+    expect(extracted.products[0]).toMatchObject({
+      offerId: '2001',
+      title: '白钢篆刻刀 平口3*8MM 手工石刻印章刀',
+      price: 6.2,
+      salesCount: 400,
+      positiveRate: 100,
+      repeatBuyerRate: 49,
     });
   });
 
@@ -190,5 +215,11 @@ describe('自动选品评分', () => {
       dataSource: 'detail',
     });
     expect(merged.tags).toEqual(expect.arrayContaining(['一件代发', '48小时发货']));
+  });
+
+  it('1688 搜索链接显式声明 UTF-8，避免中文关键词被错误解码', () => {
+    const url = build1688SearchUrl('白钢篆刻刀');
+    expect(url).toContain('charset=utf8');
+    expect(decodeURIComponent(new URL(url).searchParams.get('keywords') ?? '')).toBe('白钢篆刻刀');
   });
 });

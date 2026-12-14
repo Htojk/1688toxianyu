@@ -96,6 +96,7 @@ async function callChatCompletion(
   messages: { role: string; content: string }[],
   timeoutMs: number,
   signal?: AbortSignal,
+  options: { temperature?: number; maxTokens?: number } = {},
 ): Promise<string> {
   const base = settings.apiBaseUrl.trim().replace(/\/+$/, '');
   if (!base) throw new Error('模型接口地址为空');
@@ -112,8 +113,11 @@ async function callChatCompletion(
       body: JSON.stringify({
         model: settings.model,
         messages,
-        temperature: 0.7,
-        ...(isDeepSeek ? { thinking: { type: 'disabled' }, max_tokens: 900 } : {}),
+        temperature: options.temperature ?? 0.7,
+        ...(isDeepSeek ? {
+          thinking: { type: 'disabled' },
+          max_tokens: options.maxTokens ?? 900,
+        } : {}),
         response_format: { type: 'json_object' },
       }),
     },
@@ -129,6 +133,27 @@ async function callChatCompletion(
   const content = payload.choices?.[0]?.message?.content;
   if (!content?.trim()) throw new Error('模型返回了空文案');
   return content;
+}
+
+export async function requestModelJson(
+  settings: AppSettings,
+  messages: { role: string; content: string }[],
+  options: {
+    temperature?: number;
+    maxTokens?: number;
+    timeoutMs?: number;
+    signal?: AbortSignal;
+  } = {},
+): Promise<unknown> {
+  if (!settings.apiKey.trim()) throw new Error('未配置模型 API Key');
+  const raw = await callChatCompletion(
+    settings,
+    messages,
+    options.timeoutMs ?? settings.timeouts.ai * 1000,
+    options.signal,
+    { temperature: options.temperature, maxTokens: options.maxTokens },
+  );
+  return extractJson(raw);
 }
 
 async function sleep(ms: number, signal?: AbortSignal): Promise<void> {

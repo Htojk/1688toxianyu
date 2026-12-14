@@ -1,4 +1,5 @@
 import { read1688PricingInTab } from '@/services/source-pricing-service';
+import { reviewScoutProductRelevance } from '@/services/product-scout-ai';
 import { delay } from '@/shared/dom';
 import { sendTabMessage } from '@/shared/messages';
 import {
@@ -131,7 +132,38 @@ export async function autoSelectProducts(
       );
     }
 
-    const preliminary = scoreScoutProductsForQuery(candidates, query, targetRetailPrice);
+    const semanticReview = await reviewScoutProductRelevance(candidates, query);
+    if (semanticReview.warning) warnings.push(semanticReview.warning);
+    const matchedCandidates = semanticReview.products.filter(
+      (product) => product.semanticMatch === true,
+    );
+    const unassessedCandidates = semanticReview.products.filter(
+      (product) => product.semanticMatch === undefined,
+    );
+    const reviewedCandidates = [
+      ...matchedCandidates,
+      ...unassessedCandidates,
+    ].sort(
+      (left, right) =>
+        (right.semanticRelevance ?? 0) - (left.semanticRelevance ?? 0),
+    );
+    if (reviewedCandidates.length < PRODUCT_SCOUT_LIMIT) {
+      throw new ScoutError(
+        'SCOUT_NOT_ENOUGH_CATEGORY_MATCHES',
+        `在 ${candidates.length} 个搜索结果中，只确认了 ${reviewedCandidates.length} 个符合“${query}”类目的商品，未继续用无关商品凑数。请换更具体的商品词后重试。`,
+        JSON.stringify({
+          intent: semanticReview.intent,
+          reviewed: semanticReview.reviewed,
+          excluded: semanticReview.excluded,
+        }),
+      );
+    }
+
+    const preliminary = scoreScoutProductsForQuery(
+      reviewedCandidates,
+      query,
+      targetRetailPrice,
+    );
     const detailPool = selectProductsForInspection(preliminary, DEFAULT_DETAIL_ENRICH_COUNT);
     const enriched = new Map<string, ScoutProduct>();
 
@@ -182,7 +214,7 @@ export async function autoSelectProducts(
       }
     }
 
-    const mergedCandidates = candidates.map((product) =>
+    const mergedCandidates = reviewedCandidates.map((product) =>
       mergeScoutProduct(product, enriched.get(product.offerId)),
     );
     const ranked = scoreScoutProductsForQuery(mergedCandidates, query, targetRetailPrice);
@@ -229,6 +261,14 @@ export async function autoSelectProducts(
       selected,
       openedTabIds,
       warnings,
+      semanticReview: {
+        used: semanticReview.usedAI,
+        model: semanticReview.model,
+        intent: semanticReview.intent,
+        reviewed: semanticReview.reviewed,
+        excluded: semanticReview.excluded,
+        warning: semanticReview.warning,
+      },
     };
   } finally {
     if (inspectionTabId !== undefined) {

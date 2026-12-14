@@ -415,6 +415,33 @@ table.mapping tr:last-child td { border-bottom: none; }
   font-weight: 600;
 }
 
+.scout-result-badges {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
+  flex: none;
+}
+
+.scout-ai-badge {
+  border-radius: 10px;
+  background: #f2f3f5;
+  color: #4e5969;
+  padding: 3px 7px;
+  font-size: 10px;
+  font-weight: 600;
+}
+
+.scout-ai-badge.used {
+  background: #e8f3ff;
+  color: #165dff;
+}
+
+.scout-intent {
+  margin-top: 3px;
+  overflow-wrap: anywhere;
+}
+
 .scout-result-card {
   padding: 11px;
 }

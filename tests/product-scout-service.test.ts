@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { autoSelectProducts } from '@/services/product-scout-service';
+import { reviewScoutProductRelevance } from '@/services/product-scout-ai';
 import { read1688PricingInTab } from '@/services/source-pricing-service';
 import { sendTabMessage } from '@/shared/messages';
 import type { ScoutPageScan, ScoutProduct } from '@/shared/product-scout';
@@ -10,6 +11,10 @@ vi.mock('@/services/source-pricing-service', () => ({
 
 vi.mock('@/shared/messages', () => ({
   sendTabMessage: vi.fn(),
+}));
+
+vi.mock('@/services/product-scout-ai', () => ({
+  reviewScoutProductRelevance: vi.fn(),
 }));
 
 const candidate = (
@@ -41,6 +46,20 @@ describe('自动选品后台流程', () => {
     nextId = 1;
     vi.mocked(sendTabMessage).mockReset();
     vi.mocked(read1688PricingInTab).mockReset();
+    vi.mocked(reviewScoutProductRelevance).mockReset();
+    vi.mocked(reviewScoutProductRelevance).mockImplementation(async (products) => ({
+      products: products.map((product, index) => ({
+        ...product,
+        semanticMatch: true,
+        semanticRelevance: 98 - index * 3,
+        semanticReason: '匹配测试类目',
+      })),
+      usedAI: true,
+      model: 'fixture-model',
+      intent: '黄铜印规',
+      reviewed: products.length,
+      excluded: 0,
+    }));
 
     const fakeChrome = {
       windows: {
@@ -145,5 +164,11 @@ describe('自动选品后台流程', () => {
       expect.arrayContaining(result.selected.map((entry) => entry.url)),
     );
     expect(result.enrichedCount).toBeGreaterThan(0);
+    expect(result.semanticReview).toMatchObject({
+      used: true,
+      model: 'fixture-model',
+      reviewed: 5,
+      excluded: 0,
+    });
   });
 });

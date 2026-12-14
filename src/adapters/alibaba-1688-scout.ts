@@ -99,6 +99,15 @@ export function parseScoutSales(text: string): { count: number; label: string } 
       }
     }
   }
+  for (const match of normalized.matchAll(
+    /(全网\s*)?([0-9]+(?:\.[0-9]+)?)\s*(万|千|w|k)?\s*(\+)?\s*件(?!起|套|个)/giu,
+  )) {
+    if (!match[1] && !match[3] && !match[4]) continue;
+    const count = parseUnitCount(match[2] ?? '', match[3]);
+    if (count !== undefined) {
+      matches.push({ count, label: match[0].replace(/\s+/gu, ' ').trim() });
+    }
+  }
   if (matches.length === 0) return undefined;
   return matches.sort((left, right) => right.count - left.count)[0];
 }
@@ -153,7 +162,7 @@ export function parseScoutPriceRange(
 
 export function parseScoutShipping(text: string): number | undefined {
   const normalized = compactText(text)
-    .replace(/(?:退货运费险|运费险|退换货包运费)/gu, ' ');
+    .replace(/(?:退货运费险|运费险|退换货包运费|退货包运费)/gu, ' ');
   if (/(?:不包邮|不参与包邮|满\s*\d+(?:\.\d+)?\s*元?包邮)/u.test(normalized)) {
     return undefined;
   }
@@ -211,7 +220,9 @@ function findShopName(card: Element, title: string): string | undefined {
     '[class*="shopName" i]',
     '[class*="company-name" i]',
     '[class*="companyName" i]',
+    '[class*="sellerName" i]',
     '[class*="supplier" i]',
+    '[class*="descText" i]',
     'a[href*="company.1688.com"]',
     'a[href*="shop.1688.com"]',
   ];
@@ -230,10 +241,8 @@ function findCard(doc: Document, anchor: HTMLAnchorElement, offerId: string): El
   const explicitCard = anchor.closest(
     SELECTORS.ali1688Scout.searchCards.selectors.join(','),
   );
-  if (explicitCard) return explicitCard;
-
-  let current: Element | null = anchor.parentElement;
-  let fallback: Element | null = null;
+  let current: Element | null = anchor;
+  let fallback: Element | null = explicitCard;
   for (let depth = 0; current && current !== doc.body && depth < 8; depth += 1) {
     const text = rawText(current);
     if (text.length > 1800) break;
@@ -245,7 +254,15 @@ function findCard(doc: Document, anchor: HTMLAnchorElement, offerId: string): El
     if (ids.size > 1) break;
     if (ids.size === 1 && !ids.has(offerId)) break;
     if (text.length >= 30) fallback = current;
-    if (/[¥￥]\s*\d/u.test(text) || /(?:已售|成交|月销|销量)/u.test(text)) {
+    const hasTitleNode = [...current.querySelectorAll(
+      '[data-title], [class*="title" i], [class*="Title" i], h2, h3',
+    )].some((element) => {
+      const candidate = rawText(element);
+      return candidate.length >= 4 && candidate.length <= 180 && !/[¥￥]/u.test(candidate);
+    });
+    const hasPrice = /[¥￥]\s*[\d.]+/u.test(text);
+    const hasSales = /(?:已售|成交|月销|销量|全网|回头率|\d+\+?\s*件)/u.test(text);
+    if (hasTitleNode && hasPrice && hasSales) {
       return current;
     }
     current = current.parentElement;
@@ -254,37 +271,81 @@ function findCard(doc: Document, anchor: HTMLAnchorElement, offerId: string): El
 }
 
 function titleFromAnchor(anchor: HTMLAnchorElement): string {
+  const explicitTitle = anchor.getAttribute('title');
+  if (explicitTitle?.trim()) {
+    return compactText(explicitTitle).slice(0, 180);
+  }
   const titleElement = anchor.querySelector<HTMLElement>('[title]');
   const image = anchor.querySelector<HTMLImageElement>('img[alt]');
   const raw =
-    anchor.getAttribute('title') ??
-      titleElement?.getAttribute('title') ??
+    titleElement?.getAttribute('title') ??
       anchor.textContent ??
       image?.alt ??
       '';
-  return compactText(raw)
+  const cleaned = compactText(raw)
     .replace(/\s*[¥￥]\s*\d+.*$/u, '')
     .replace(/\s+(?:已售|成交|月销|销量|包邮|运费).*$/u, '')
-    .trim()
-    .slice(0, 180);
+    .trim();
+  if (
+    cleaned.length < 4 ||
+    cleaned.length > 180 ||
+    cleaned.startsWith('找相似') ||
+    /(?:综合服务|采购咨询|旺旺在线|有限公司|商贸有限公司)/u.test(cleaned)
+  ) {
+    return '';
+  }
+  return cleaned.slice(0, 180);
 }
 
 function extractCardTitle(card: Element, anchor: HTMLAnchorElement): string {
-  const anchorTitle = titleFromAnchor(anchor);
-  if (anchorTitle.length >= 4) return anchorTitle;
   const candidates = [
     ...card.querySelectorAll<HTMLElement>(
-      '[data-title], [class*="title" i], h2, h3, [title], img[alt]',
+      '[data-title], [class*="title" i], [class*="Title" i], h2, h3, [title], img[alt]',
     ),
   ];
-  for (const element of candidates) {
-    const text = compactText(
-      element.getAttribute('data-title') ??
-        element.getAttribute('title') ??
-        (element.tagName === 'IMG' ? (element as HTMLImageElement).alt : element.textContent) ??
-        '',
-    );
-    if (text.length >= 4 && text.length <= 180) return text;
+  const explicit = candidates
+    .map((element) => {
+      const explicitText = element.getAttribute('data-title') ?? element.getAttribute('title');
+      const text = compactText(
+        explicitText ??
+          (element.tagName === 'IMG' ? (element as HTMLImageElement).alt : element.textContent) ??
+          '',
+      );
+      const className = String(element.className ?? '');
+      const priority = explicitText
+        ? 300
+        : element.tagName === 'IMG'
+          ? 0
+          : /(?:titleText|offerTitle|mainTitle|productTitle|itemTitle)/iu.test(className)
+            ? 200
+            : /title/i.test(className)
+              ? 100
+              : 0;
+      return { text, className, priority };
+    })
+    .filter(({ text }) =>
+      text.length >= 4 &&
+      text.length <= 180 &&
+      !/[¥￥]/u.test(text) &&
+      !/(?:找相似|综合服务|采购咨询|旺旺在线|有限公司|商贸有限公司)/u.test(text) &&
+      !/^(?:退货包运费|先采后付|官方物流|一件代发|48H发货|首单减.*|好评率.*|回头率.*)$/u.test(text),
+    )
+    .sort((left, right) => {
+      return right.priority - left.priority ||
+        left.text.length - right.text.length;
+    });
+  if (explicit[0]) return explicit[0].text;
+
+  const anchorTitle = titleFromAnchor(anchor);
+  if (anchorTitle.length >= 4) return anchorTitle;
+
+  const fullText = rawText(card);
+  const afterServiceRating = fullText.match(
+    /物流时效\s*\d\.\d+([\s\S]+?)(?=首单|好评率|券后价|元宝|官方物流|退货包运费|先采后付|全网|回头率|[¥￥]\s*[\d.]+)/u,
+  )?.[1];
+  if (afterServiceRating) {
+    const cleaned = compactText(afterServiceRating).slice(0, 180);
+    if (cleaned.length >= 4) return cleaned;
   }
   return '';
 }

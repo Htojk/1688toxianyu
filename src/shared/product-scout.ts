@@ -17,6 +17,9 @@ export interface ScoutProduct {
   tags: string[];
   isAd?: boolean;
   dataSource: 'search' | 'detail';
+  semanticMatch?: boolean;
+  semanticRelevance?: number;
+  semanticReason?: string;
 }
 
 export type ScoutScoreKey =
@@ -53,6 +56,14 @@ export interface AutoSelectionResult {
   selected: ScoredScoutProduct[];
   openedTabIds: number[];
   warnings: string[];
+  semanticReview?: {
+    used: boolean;
+    model?: string;
+    intent?: string;
+    reviewed: number;
+    excluded: number;
+    warning?: string;
+  };
 }
 
 export interface ScoutPageScan {
@@ -106,7 +117,7 @@ export function normalizeTargetRetailPrice(value?: number): number {
 }
 
 export function build1688SearchUrl(query: string): string {
-  return `https://s.1688.com/selloffer/offer_search.htm?keywords=${encodeURIComponent(query)}`;
+  return `https://s.1688.com/selloffer/offer_search.htm?keywords=${encodeURIComponent(query)}&charset=utf8`;
 }
 
 export function formatScoutCount(count: number | undefined): string {
@@ -132,6 +143,9 @@ function queryTokens(query: string): string[] {
 }
 
 function relevanceScore(product: ScoutProduct, query: string): number {
+  if (product.semanticRelevance !== undefined) {
+    return clamp(product.semanticRelevance / 100);
+  }
   const normalizedQuery = normalizeScoutQuery(query).toLowerCase();
   const haystack = `${product.title} ${product.shopName ?? ''} ${product.tags.join(' ')}`.toLowerCase();
   if (normalizedQuery && haystack.includes(normalizedQuery)) return 1;
@@ -154,6 +168,9 @@ function scoreReasons(
   },
 ): string[] {
   const reasons: string[] = [];
+  if (product.semanticReason) {
+    reasons.push(`语义复核：${product.semanticReason}`);
+  }
   if (product.salesCount && product.salesCount > 0) {
     reasons.push(`销量 ${product.salesLabel ?? formatScoutCount(product.salesCount)}`);
   }

@@ -159,8 +159,18 @@ export function AutoSelectView() {
               <div className="muted small">
                 类目“{result.query}” · 扫描 {result.scannedCount} 个 · 补查 {result.enrichedCount} 个
               </div>
+              {result.semanticReview?.intent && (
+                <div className="muted small scout-intent">
+                  识别意图：{result.semanticReview.intent}
+                </div>
+              )}
             </div>
-            <div className="scout-opened">{result.openedTabIds.length} 个详情已打开</div>
+            <div className="scout-result-badges">
+              <div className={`scout-ai-badge ${result.semanticReview?.used ? 'used' : ''}`}>
+                {result.semanticReview?.used ? '大模型语义复核' : '关键词语义复核'}
+              </div>
+              <div className="scout-opened">{result.openedTabIds.length} 个详情已打开</div>
+            </div>
           </div>
 
           {result.warnings.length > 0 && (
