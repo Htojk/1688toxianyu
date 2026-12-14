@@ -1,0 +1,37 @@
+{
+  "name": "xianyu-agent-extension",
+  "private": true,
+  "version": "0.1.1",
+  "description": "闲鱼自动铺货 Chrome 插件（MVP）",
+  "type": "module",
+  "scripts": {
+    "postinstall": "wxt prepare",
+    "dev": "wxt --browser chrome",
+    "build": "wxt build",
+    "build:chrome": "wxt build --browser chrome",
+    "zip": "wxt zip",
+    "typecheck": "wxt prepare && tsc --noEmit",
+    "icons": "node scripts/generate-icons.mjs",
+    "test": "vitest run",
+    "test:e2e": "npm run build && node scripts/test-e2e.mjs && node scripts/test-e2e.mjs --upload-retry && node scripts/test-e2e.mjs --login-retry && node scripts/test-e2e.mjs --new-tab && node scripts/test-e2e.mjs --manual && node scripts/test-e2e.mjs --quote-refresh && node scripts/test-e2e.mjs --freight-refresh && node scripts/test-e2e.mjs --refill && node scripts/test-e2e.mjs --zero && node scripts/test-e2e.mjs --more-shops && node scripts/test-e2e.mjs --insufficient && node scripts/test-e2e.mjs --mismatch && node scripts/test-e2e.mjs --tmall-first && node scripts/test-e2e.mjs --tmall-only",
+    "test:watch": "vitest"
+  },
+  "dependencies": {
+    "@tanstack/react-table": "^8.21.3",
+    "dexie": "^4.4.7",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  },
+  "devDependencies": {
+    "@types/chrome": "^0.1.5",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "@wxt-dev/module-react": "^1.2.2",
+    "fake-indexeddb": "^6.2.9",
+    "happy-dom": "^21.0.4",
+    "playwright": "^1.66.0",
+    "typescript": "^5.9.3",
+    "vitest": "^5.1.2",
+    "wxt": "^0.21.5"
+  }
+}
