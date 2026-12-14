@@ -6,6 +6,7 @@
 export type TaskStatus =
   | 'created'
   | 'collecting-1688'
+  | 'collecting-1688-reviews'
   | 'searching-taobao'
   | 'collecting-reviews'
   | 'generating-copy'
@@ -78,6 +79,8 @@ export interface TaskImage {
   order?: number;
   /** 图片来源分类 */
   kind?: 'review' | 'source';
+  /** 用户评价图来源：1688 详情页优先，淘宝买家秀只补足缺口 */
+  reviewSource?: '1688' | 'taobao';
   taobaoUrl?: string;
   /** 评价图与 1688 参考商品图的最高相似度 */
   visualScore?: number;
@@ -280,6 +283,7 @@ export interface TaskSummary {
 }
 
 export interface StepResultPayloadMap {
+  'collecting-1688-reviews': CollectedReviews;
   'searching-taobao': { candidates: TaobaoMatch[]; resultCount?: number; nextPageSeenIds?: string[] };
   'collecting-reviews': CollectedReviews;
   'filling-xianyu': {

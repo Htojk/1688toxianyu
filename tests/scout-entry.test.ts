@@ -31,7 +31,12 @@ describe('1688 自动选品独立入口', () => {
 
     initScoutEntry();
     const host = win.document.getElementById('xianyu-agent-scout-entry');
-    const button = host?.shadowRoot?.querySelector<HTMLButtonElement>('.scout-entry');
+    const button = host?.shadowRoot?.querySelector('.scout-entry') as unknown as {
+      textContent: string | null;
+      title: string;
+      disabled: boolean;
+      click: () => void;
+    } | null;
     expect(button?.textContent).toBe('自动选品');
     expect(button?.title).toContain('无需先点击铺货');
 

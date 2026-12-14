@@ -18,14 +18,16 @@ interface PreviewImage {
   id: string;
   objectUrl: string;
   kind?: string;
+  reviewSource?: '1688' | 'taobao';
 }
 
 const EMPTY_LISTING_FACTS: ListingFacts = { condition: '', quantity: '', reason: '' };
 
 const STEP_DESCRIPTIONS: Record<string, string> = {
   'collecting-1688': '提取标题、价格、SKU、主图和来源链接',
+  'collecting-1688-reviews': '优先读取 1688 详情页的用户评价真实图片，够数后不再去淘宝找图',
   'searching-taobao': '优先按销量逐家查淘宝店，翻页和换图后仍无淘宝同款才用天猫备选',
-  'collecting-reviews': `跨店去重，尽量凑齐 ${TARGET_REVIEW_IMAGES} 张，最多查 ${MAX_TAOBAO_MERCHANTS} 家。不足 ${REVIEW_IMAGE_WARNING_THRESHOLD} 张时提醒并继续`,
+  'collecting-reviews': `只补 1688 评价图不足的部分；跨店去重并尽量凑齐 ${TARGET_REVIEW_IMAGES} 张，最多查 ${MAX_TAOBAO_MERCHANTS} 家`,
   'generating-copy': '按单件成本和运费核算最低标价，再生成定价和文案',
   'filling-xianyu': '上传图片并填写闲鱼发布表单',
   'waiting-confirmation': '请人工检查后点击闲鱼发布按钮（插件不会自动发布）',
@@ -123,7 +125,7 @@ export function ProgressView({ onOpenMappings }: ProgressViewProps) {
       const next = rows.map((row) => {
         const objectUrl = URL.createObjectURL(row.blob);
         urls.push(objectUrl);
-        return { id: row.id, objectUrl, kind: row.kind };
+        return { id: row.id, objectUrl, kind: row.kind, reviewSource: row.reviewSource };
       });
       setImages(next);
     });
@@ -503,7 +505,13 @@ export function ProgressView({ onOpenMappings }: ProgressViewProps) {
             {images.map((image) => (
               <div key={image.id} className="thumb">
                 <img src={image.objectUrl} alt="买家秀图片" />
-                {image.kind && <span className="kind">{image.kind === 'source' ? '1688主图' : '买家秀'}</span>}
+                {image.kind && (
+                  <span className="kind">
+                    {image.kind === 'source'
+                      ? '1688主图'
+                      : image.reviewSource === '1688' ? '1688评价' : '淘宝买家秀'}
+                  </span>
+                )}
               </div>
             ))}
           </div>

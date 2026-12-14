@@ -155,8 +155,9 @@ export function buildFallbackContent(params: {
 export const TASK_STATUS_LABELS: Record<TaskStatus, string> = {
   created: '已创建',
   'collecting-1688': '采集 1688 商品',
+  'collecting-1688-reviews': '优先采集 1688 评价图',
   'searching-taobao': '淘宝图搜',
-  'collecting-reviews': '采集买家秀',
+  'collecting-reviews': '淘宝买家秀补图',
   'generating-copy': '生成文案',
   'filling-xianyu': '填写闲鱼发布页',
   'waiting-confirmation': '等待人工确认发布',
@@ -169,6 +170,7 @@ export const TASK_STATUS_LABELS: Record<TaskStatus, string> = {
 /** 正常流程的步骤顺序（用于侧边栏进度展示） */
 export const FLOW_STEPS: TaskStatus[] = [
   'collecting-1688',
+  'collecting-1688-reviews',
   'searching-taobao',
   'collecting-reviews',
   'generating-copy',

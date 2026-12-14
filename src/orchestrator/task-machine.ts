@@ -19,6 +19,13 @@ import type {
 
 export type TaskEvent =
   | { type: 'SOURCE_COLLECTED' }
+  | {
+      type: 'SOURCE_REVIEWS_COLLECTED';
+      images: TaskImage[];
+      warnings?: string[];
+      reviewCount?: number;
+      enough: boolean;
+    }
   | { type: 'SEARCH_MORE'; startIndex: number; nextPage?: PublishTask['taobaoNextPage'] }
   | { type: 'TAOBAO_MATCHED'; match: TaobaoMatch; candidates?: TaobaoMatch[]; nextPage?: PublishTask['taobaoNextPage'] }
   | {
@@ -53,7 +60,8 @@ export function isTerminalStatus(status: TaskStatus): boolean {
 }
 
 const FORWARD_TRANSITIONS: Partial<Record<TaskStatus, TaskStatus>> = {
-  'collecting-1688': 'searching-taobao',
+  'collecting-1688': 'collecting-1688-reviews',
+  'collecting-1688-reviews': 'searching-taobao',
   'searching-taobao': 'collecting-reviews',
   'collecting-reviews': 'generating-copy',
   'generating-copy': 'filling-xianyu',
@@ -65,6 +73,7 @@ const FORWARD_TRANSITIONS: Partial<Record<TaskStatus, TaskStatus>> = {
 /** 事件与允许触发的源状态 */
 const EVENT_SOURCE_STATUS: Record<Exclude<TaskEvent['type'], 'FAIL' | 'RETRY' | 'CANCEL'>, TaskStatus> = {
   SOURCE_COLLECTED: 'collecting-1688',
+  SOURCE_REVIEWS_COLLECTED: 'collecting-1688-reviews',
   SEARCH_MORE: 'collecting-reviews',
   TAOBAO_MATCHED: 'searching-taobao',
   REVIEWS_COLLECTED: 'collecting-reviews',
@@ -133,6 +142,9 @@ export function applyEvent(task: PublishTask, event: TaskEvent, now = new Date()
     const oldPreviewError = resume === 'filling-xianyu' && task.lastError?.code === ERRORS.XIANYU_UPLOAD_FAILED &&
       task.lastError.selectorsTried?.uploadedImages === 1 && task.lastError.selectorsTried?.previewSlots === undefined;
     if (!resume || !ACTIVE_STATUSES.includes(resume)) return reject('缺少可恢复的步骤');
+    const retained1688Images = task.selectedImages.filter(
+      (image) => image.reviewSource === '1688' || image.sourceReviewId.startsWith('1688:'),
+    );
     return {
       task: {
         ...task,
@@ -146,7 +158,7 @@ export function applyEvent(task: PublishTask, event: TaskEvent, now = new Date()
         taobaoCandidates: refreshCandidates ? undefined : task.taobaoCandidates,
         tmallFallback: resume === 'searching-taobao' ? undefined : task.tmallFallback,
         taobaoReviewAttempts: retryReviews ? [] : task.taobaoReviewAttempts,
-        selectedImages: retryReviews ? [] : task.selectedImages,
+        selectedImages: retryReviews ? retained1688Images : task.selectedImages,
         reviewCount: retryReviews ? undefined : task.reviewCount,
         verifiedTaobaoPrices: retryReviews ? undefined : task.verifiedTaobaoPrices,
         taobaoProductTitle: retryReviews ? undefined : task.taobaoProductTitle,
@@ -178,7 +190,12 @@ export function applyEvent(task: PublishTask, event: TaskEvent, now = new Date()
       !task.taobaoReviewAttempts?.length && !(event.type === 'SEARCH_MORE' && (event.nextPage || task.tmallFallback?.length))) {
     return reject('尚未尝试任何商家');
   }
-  const nextStatus = event.type === 'REVIEWS_COLLECTED' ? 'generating-copy' : FORWARD_TRANSITIONS[task.status];
+  const nextStatus =
+    event.type === 'REVIEWS_COLLECTED'
+      ? 'generating-copy'
+      : event.type === 'SOURCE_REVIEWS_COLLECTED'
+        ? event.enough ? 'generating-copy' : 'searching-taobao'
+        : FORWARD_TRANSITIONS[task.status];
   if (!nextStatus) return reject(`状态 ${task.status} 没有后续步骤`);
 
   const base: PublishTask = {
@@ -196,7 +213,21 @@ export function applyEvent(task: PublishTask, event: TaskEvent, now = new Date()
         searchStartIndex: event.startIndex, taobaoNextPage: event.nextPage,
         currentStepLabel: event.nextPage ? '当前页已查完，正在查找下一页同款' : '正在换用另一张 1688 主图寻找更多同款商家' }, changed: true };
     case 'SOURCE_COLLECTED':
-      return { task: { ...base, currentStepLabel: '已采集 1688 商品，准备淘宝图搜' }, changed: true };
+      return { task: { ...base, currentStepLabel: '已采集 1688 商品，准备优先采集 1688 用户评价图' }, changed: true };
+    case 'SOURCE_REVIEWS_COLLECTED':
+      return {
+        task: {
+          ...base,
+          selectedImages: event.images,
+          reviewCount: event.reviewCount,
+          warnings: event.warnings,
+          taobaoNextPage: undefined,
+          currentStepLabel: event.enough
+            ? `已采集 ${event.images.length} 张 1688 用户评价图，准备定价`
+            : `已采集 ${event.images.length} 张 1688 用户评价图，准备用淘宝买家秀补充`,
+        },
+        changed: true,
+      };
     case 'TAOBAO_MATCHED':
       return {
         task: {

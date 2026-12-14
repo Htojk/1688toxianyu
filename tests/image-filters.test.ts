@@ -91,6 +91,25 @@ describe('selectImages', () => {
     expect(result.rejected.some((item) => item.reason === 'low-visual-similarity')).toBe(true);
     expect(result.rejected.some((item) => item.reason === 'below-visual-match-band')).toBe(true);
   });
+
+  it('1688 用户评价图优先于视觉分更高但来自淘宝的补图', () => {
+    const source1688 = makeCandidate({
+      sourceReviewId: '1688:https://detail.1688.com/offer/1.html#r1',
+      preferenceRank: 0,
+      visualScore: 0.12,
+      reviewIndex: 8,
+    });
+    const taobao = makeCandidate({
+      sourceReviewId: 'https://item.taobao.com/item.htm?id=1#r1',
+      preferenceRank: 1,
+      visualScore: 0.96,
+      reviewIndex: 0,
+    });
+    const result = selectImages([taobao, source1688], { maxImages: 1, visualMargin: 0.1 });
+    expect(result.selected).toHaveLength(1);
+    expect(result.selected[0]?.url).toBe(source1688.url);
+    expect(result.rejected.some((item) => item.reason === 'low-visual-similarity')).toBe(false);
+  });
 });
 
 describe('orderSelected', () => {

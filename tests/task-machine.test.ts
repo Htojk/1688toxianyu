@@ -33,6 +33,73 @@ const error: TaskError = {
 };
 
 describe('任务状态机', () => {
+  it('先采集 1688 用户评价图，足够时跳过淘宝，不足时才去淘宝补图', () => {
+    const source = makeTask({ status: 'collecting-1688' });
+    const reviewStep = applyEvent(source, { type: 'SOURCE_COLLECTED' }).task;
+    expect(reviewStep.status).toBe('collecting-1688-reviews');
+
+    const one = {
+      id: 'source-review-1',
+      kind: 'review' as const,
+      reviewSource: '1688' as const,
+      url: 'https://cbu01.alicdn.com/review-1.jpg',
+      width: 800,
+      height: 800,
+      sourceReviewId: '1688:https://detail.1688.com/offer/123.html#r1',
+    };
+    const insufficient = applyEvent(reviewStep, {
+      type: 'SOURCE_REVIEWS_COLLECTED',
+      images: [one],
+      reviewCount: 1,
+      enough: false,
+    }).task;
+    expect(insufficient).toMatchObject({
+      status: 'searching-taobao',
+      selectedImages: [one],
+    });
+
+    const nine = Array.from({ length: 9 }, (_, index) => ({
+      ...one,
+      id: `source-review-${index}`,
+      url: `https://cbu01.alicdn.com/review-${index}.jpg`,
+      sourceReviewId: `1688:https://detail.1688.com/offer/123.html#r${index}`,
+    }));
+    const enough = applyEvent(reviewStep, {
+      type: 'SOURCE_REVIEWS_COLLECTED',
+      images: nine,
+      enough: true,
+    }).task;
+    expect(enough.status).toBe('generating-copy');
+    expect(enough.selectedImages).toHaveLength(9);
+  });
+
+  it('淘宝补图失败重试时保留已经优先选中的 1688 评价图', () => {
+    const sourceReview = {
+      id: 'source-review',
+      kind: 'review' as const,
+      reviewSource: '1688' as const,
+      url: 'https://cbu01.alicdn.com/review.jpg',
+      width: 800,
+      height: 800,
+      sourceReviewId: '1688:https://detail.1688.com/offer/123.html#r1',
+    };
+    const taobaoReview = {
+      ...sourceReview,
+      id: 'taobao-review',
+      reviewSource: 'taobao' as const,
+      sourceReviewId: 'https://item.taobao.com/item.htm?id=1#r1',
+    };
+    const failed = makeTask({
+      status: 'failed',
+      failedStep: 'collecting-reviews',
+      taobaoMatch: { url: 'https://item.taobao.com/item.htm?id=1', title: '同款', matchType: 'manual' },
+      selectedImages: [sourceReview, taobaoReview],
+    });
+    const resumed = applyEvent(failed, { type: 'RETRY' }).task;
+    expect(resumed.status).toBe('collecting-reviews');
+    expect(resumed.selectedImages).toEqual([sourceReview]);
+  });
+
   it('旧版图标误计的任务重试时使用新发布页，新版本部分成功时原页补图', () => {
     const failed = makeTask({ status: 'failed', failedStep: 'filling-xianyu', activeTabId: 55,
       lastError: { ...error, code: 'XIANYU_UPLOAD_FAILED', selectorsTried: { uploadedImages: 1 } } });

@@ -23,6 +23,7 @@ import { createProductMatcher } from '@/shared/product-match';
 import type { ApiResponse, RuntimeMessage } from '@/shared/messages';
 import { sendTabMessage } from '@/shared/messages';
 import {
+  extract1688Id,
   extractTaobaoItemId,
   extractXianyuItemId,
   isTaobaoDetailUrl,
@@ -213,6 +214,10 @@ async function advanceTaskLocked(taskId: string): Promise<void> {
         task = result.task;
         continue;
       }
+      case 'collecting-1688-reviews': {
+        task = await drive1688ReviewCollection(task);
+        return;
+      }
       case 'searching-taobao': {
         task = await driveTaobaoSearch(task);
         return;
@@ -246,6 +251,28 @@ async function advanceTaskLocked(taskId: string): Promise<void> {
   await log('warn', '编排循环达到保护上限，已停止自动推进', task.id);
 }
 
+async function drive1688ReviewCollection(task: PublishTask): Promise<PublishTask> {
+  const settings = await getSettings();
+  const offerId = task.sourceProduct.sourceId;
+  const matches = (tab?: chrome.tabs.Tab) =>
+    Boolean(tab?.url || tab?.pendingUrl) &&
+    extract1688Id(tab?.url || tab?.pendingUrl || '') === offerId;
+  let tab = task.sourceTabId === undefined
+    ? undefined
+    : await chrome.tabs.get(task.sourceTabId).catch(() => undefined);
+  if (!matches(tab)) {
+    const sourceTabs = await chrome.tabs.query({ url: 'https://detail.1688.com/offer/*' }).catch(() => []);
+    tab = sourceTabs.find(matches);
+  }
+  return driveTab(
+    task,
+    task.sourceProduct.sourceUrl,
+    Math.max(60, settings.timeouts.taobaoDetail + 30),
+    `正在优先采集 1688 详情页用户评价图，已收集 ${task.selectedImages.length}/${TARGET_REVIEW_IMAGES} 张`,
+    tab,
+  );
+}
+
 async function driveTaobaoSearch(task: PublishTask): Promise<PublishTask> {
   const settings = await getSettings();
   if (task.taobaoNextPage) {
@@ -262,7 +289,10 @@ async function driveTaobaoSearch(task: PublishTask): Promise<PublishTask> {
   }
   const label = task.taobaoReviewAttempts?.length
     ? `已尝试 ${task.taobaoReviewAttempts.length} 家，累计 ${task.selectedImages.length} 张，正在更换主图搜索更多商家`
-    : task.tmallFallback?.length ? '暂时只找到天猫同款，换一张主图继续找淘宝店' : '正在打开淘宝图片搜索';
+    : task.tmallFallback?.length ? '暂时只找到天猫同款，换一张主图继续找淘宝店'
+      : task.selectedImages.length
+        ? `1688 评价图已有 ${task.selectedImages.length} 张，正在打开淘宝图搜补足剩余 ${TARGET_REVIEW_IMAGES - task.selectedImages.length} 张`
+        : '正在打开淘宝图片搜索';
   return driveTab(task, TAOBAO_HOME_URL, settings.timeouts.taobaoSearch + 30, label);
 }
 
@@ -306,6 +336,27 @@ async function driveReviewCollection(task: PublishTask): Promise<PublishTask> {
   const visual = match?.visualScore !== undefined ? `，图片相似度 ${(match.visualScore * 100).toFixed(0)}%` : '';
   return driveTab(task, url, settings.timeouts.taobaoDetail + 30,
     `${page}正在采集第 ${index} 家的评价图（${merchant}${sales}${visual}），已收集 ${task.selectedImages.length}/${TARGET_REVIEW_IMAGES} 张`);
+}
+
+export async function complete1688ReviewCollection(
+  task: PublishTask,
+  images?: SelectedImageRecord[],
+  warning?: string,
+): Promise<PublishTask> {
+  const enough = task.selectedImages.length >= TARGET_REVIEW_IMAGES;
+  const warnings = [...new Set([
+    ...(task.warnings ?? []),
+    ...(warning ? [warning] : []),
+  ])];
+  const result = await transition(task, {
+    type: 'SOURCE_REVIEWS_COLLECTED',
+    images: task.selectedImages,
+    reviewCount: task.reviewCount,
+    warnings,
+    enough,
+  }, images);
+  if (result.changed) await advanceTaskLocked(task.id);
+  return result.task;
 }
 
 /** 在编排锁内记录每家结果，包括最后补齐目标的商家。 */
@@ -439,6 +490,9 @@ async function driveTab(
   } catch (err) {
     const message = `打开目标页面失败：${err instanceof Error ? err.message : String(err)}`;
     if (!opened && task.status === 'collecting-reviews') return completeReviewAttempt(task, message);
+    if (!opened && task.status === 'collecting-1688-reviews') {
+      return complete1688ReviewCollection(task, undefined, `${message}，已转为淘宝买家秀补图。`);
+    }
     return failTask(task, {
       code: ERRORS.PAGE_DOM_MISMATCH,
       message,
@@ -460,6 +514,18 @@ async function deliverExecuteStep(tabId: number, task: PublishTask): Promise<voi
     const url = tab.url && safeParseUrl(tab.url);
     const loginRedirect = url && ['login.taobao.com', 'login.tmall.com'].includes(url.hostname);
     const captchaRedirect = url && /(?:_____tmd_____|captcha|punish)/i.test(url.pathname);
+    if (current.status === 'collecting-1688-reviews') {
+      await complete1688ReviewCollection(
+        current,
+        undefined,
+        loginRedirect
+          ? '1688 登录已失效，已跳过 1688 评价图并继续淘宝补图。'
+          : captchaRedirect
+            ? '1688 页面要求验证，已跳过 1688 评价图并继续淘宝补图。'
+            : '未能读取 1688 用户评价，已继续用淘宝买家秀补图。',
+      );
+      return;
+    }
     if (current.status === 'collecting-reviews' && !loginRedirect && !captchaRedirect) {
       await completeReviewAttempt(current, '商品详情页无法读取，未能采集评价。');
       return;
@@ -604,6 +670,48 @@ export async function handleStepResult(
     }
 
     switch (message.step) {
+      case 'collecting-1688-reviews': {
+        const data = message.data as CollectedReviews | null;
+        const reviews = sanitizeReviews(data?.reviews);
+        const settings = await getSettings();
+        let pipeline: Awaited<ReturnType<typeof collectAndSelectImages>>;
+        try {
+          pipeline = await collectAndSelectImages(
+            task,
+            task.sourceProduct.sourceUrl,
+            reviews,
+            settings,
+            undefined,
+            '1688',
+          );
+        } catch (err) {
+          await log('warn', '1688 用户评价图处理失败，将使用淘宝买家秀补图', task.id, String(err));
+          const next = await complete1688ReviewCollection(
+            task,
+            undefined,
+            '1688 用户评价图处理失败，将使用淘宝买家秀补图。',
+          );
+          return { ok: true, data: { failed: next.status === 'failed' } };
+        }
+        const updated: PublishTask = {
+          ...task,
+          selectedImages: pipeline.records.map(({
+            blob: _blob, taskId: _taskId, createdAt: _createdAt,
+            contentHash: _contentHash, pHash: _pHash, ...image
+          }) => image),
+          reviewCount: (task.reviewCount ?? 0) + pipeline.reviewCount,
+        };
+        const reason = pipeline.found > 0
+          ? `1688 发现 ${pipeline.found} 张用户评价图，下载失败 ${pipeline.failed} 张，筛选去重后新增 ${pipeline.added} 张。`
+          : reviews.length
+            ? `1688 读取到 ${reviews.length} 条评价，未找到可用用户评价图。`
+            : data?.reviewAreaFound
+              ? '1688 已打开评价区，但未读取到用户评价。'
+              : '1688 未找到可读取的用户评价区。';
+        await log('info', reason, task.id, { selected: updated.selectedImages.length });
+        const next = await complete1688ReviewCollection(updated, pipeline.records);
+        return { ok: true, data: { failed: next.status === 'failed' } };
+      }
       case 'searching-taobao': {
         const data = message.data as Partial<StepResultPayloadMap['searching-taobao'] & TaobaoMatch> | null;
         const page = task.taobaoNextPage?.page ?? 1;
@@ -818,6 +926,14 @@ export async function handleStepError(
     }
     if (TAB_STEP_STATUSES.includes(task.status) && (senderTabId === undefined || senderTabId !== task.activeTabId)) {
       return { ok: false, error: { code: 'TAB_MISMATCH', message: '错误来自非当前标签页', retryable: false } };
+    }
+    if (task.status === 'collecting-1688-reviews') {
+      const next = await complete1688ReviewCollection(
+        task,
+        undefined,
+        `${message.error.message || '无法读取 1688 用户评价'}，已继续用淘宝买家秀补图。`,
+      );
+      return { ok: true, data: { failed: next.status === 'failed' } };
     }
     const accessBlocked = message.error.code === ERRORS.TAOBAO_CAPTCHA || message.error.code === ERRORS.TAOBAO_LOGIN_REQUIRED;
     if (task.status === 'searching-taobao' && task.tmallFallback?.length &&
@@ -1123,6 +1239,14 @@ export async function handleTabClosed(tabId: number, isWindowClosing: boolean): 
       (item) => item.activeTabId === tabId && TAB_STEP_STATUSES.includes(item.status),
     );
     if (!task) return;
+    if (task.status === 'collecting-1688-reviews' && !isWindowClosing) {
+      await complete1688ReviewCollection(
+        task,
+        undefined,
+        '1688 商品标签页已关闭，已跳过 1688 评价图并继续淘宝补图。',
+      );
+      return;
+    }
     if (task.status === 'collecting-reviews' && !isWindowClosing) {
       await completeReviewAttempt(task, '商品详情标签页已关闭，未能读取用户评价。');
       return;

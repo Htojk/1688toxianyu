@@ -237,6 +237,8 @@ export interface ImagePipelineResult {
   rejected: number;
 }
 
+export type ReviewImageSource = '1688' | 'taobao';
+
 interface PendingCandidate {
   candidate: ImageCandidate;
   record: SelectedImageRecord;
@@ -300,6 +302,7 @@ export async function collectAndSelectImages(
   reviews: ReviewSample[],
   settings: AppSettings,
   signal?: AbortSignal,
+  reviewSource: ReviewImageSource = 'taobao',
 ): Promise<ImagePipelineResult> {
   const maxDownloads = 40;
   const visualReferences = await loadVisualReferences(task.sourceProduct.mainImages);
@@ -348,20 +351,24 @@ export async function collectAndSelectImages(
         reviewIndex: index - existing.length,
         imageIndex: 0,
         visualScore: visual?.score,
+        preferenceRank: visualRecord.reviewSource === '1688' || visualRecord.sourceReviewId.startsWith('1688:') ? 0 : 1,
       },
     });
   }
   const createdAt = new Date().toISOString();
   for (const item of downloaded) {
     if (!item) continue;
-    const sourceReviewId = `${merchantUrl}#${item.ref.review.reviewId}`;
+    const sourceReviewId = reviewSource === '1688'
+      ? `1688:${merchantUrl}#${item.ref.review.reviewId}`
+      : `${merchantUrl}#${item.ref.review.reviewId}`;
     const visual = bestVisualMatch(item.image.visualSignature, visualReferences);
     if (visual) visualCompared++;
     const record: SelectedImageRecord = {
       id: crypto.randomUUID(),
       taskId: task.id,
       kind: 'review',
-      taobaoUrl: merchantUrl,
+      reviewSource,
+      ...(reviewSource === 'taobao' ? { taobaoUrl: merchantUrl } : {}),
       sourceReviewId,
       createdAt,
       url: item.image.url,
@@ -386,6 +393,7 @@ export async function collectAndSelectImages(
         reviewIndex: item.ref.review.index,
         imageIndex: item.ref.imageIndex,
         visualScore: visual?.score,
+        preferenceRank: reviewSource === '1688' ? 0 : 1,
       },
     });
   }

@@ -149,6 +149,100 @@ export const SELECTORS = {
     },
   },
 
+  ali1688Reviews: {
+    reviewTabTriggers: {
+      selectors: [
+        '[role="tab"]',
+        '[class*="tabItem" i]',
+        '[class*="tab-item" i]',
+        '[class*="tab"] button',
+        'button',
+        'a',
+        'li',
+      ],
+      textMatches: ['评价', '买家评价', '商品评价', '用户评价', '全部评价', '查看评价'],
+      description: '1688 商品详情页的评价页签',
+    },
+    allReviews: {
+      selectors: ['button', 'a', '[role="button"]', '[class*="more" i]', '[class*="all" i]'],
+      textMatches: ['查看全部评价', '全部评价', '查看更多评价', '查看所有评价', '更多评价'],
+      description: '打开 1688 全部评价',
+    },
+    reviewPhotos: {
+      selectors: ['button', '[role="button"]', '[role="tab"]', '[class*="tag" i]', '[class*="filter" i]'],
+      textMatches: ['有图', '带图', '晒图', '买家秀', '有图评价', '带图评价', '图片'],
+      description: '筛选 1688 有图评价',
+    },
+    reviewContainers: {
+      selectors: [
+        '[class*="reviewItem" i]',
+        '[class*="review-item" i]',
+        '[class*="commentItem" i]',
+        '[class*="comment-item" i]',
+        '[class*="feedbackItem" i]',
+        '[class*="feedback-item" i]',
+        '[class*="evaluationItem" i]',
+        '[class*="evaluation-item" i]',
+        '[data-testid*="review" i] [data-testid*="item" i]',
+        '[class*="buyerShow" i] [class*="item" i]',
+      ],
+      description: '1688 用户评价卡片',
+    },
+    reviewRoots: {
+      selectors: [
+        '[class*="review" i]',
+        '[class*="comment" i]',
+        '[class*="feedback" i]',
+        '[class*="evaluation" i]',
+        '[data-testid*="review" i]',
+        '[id*="review" i]',
+      ],
+      description: '1688 用户评价区域',
+    },
+    reviewImages: {
+      selectors: [
+        ':scope > img',
+        '[class*="media"] img',
+        '[class*="reviewImage" i] img',
+        '[class*="reviewImg" i] img',
+        '[class*="commentImg" i] img',
+        '[class*="commentImage" i] img',
+        '[class*="buyerShow" i] img',
+        '[class*="photo" i] img',
+        '[class*="picture" i] img',
+        '[class*="picList" i] img',
+        'img[src]',
+        'img[data-src]',
+        'img[data-lazy-src]',
+        'img[data-original]',
+        'img[data-ks-lazyload]',
+      ],
+      description: '1688 用户评价图片',
+    },
+    ignoredReviewImages: {
+      selectors: [
+        '[class*="avatar" i]',
+        '[class*="headPic" i]',
+        '[class*="headImg" i]',
+        '[class*="userIcon" i]',
+        '[class*="sku" i]',
+        '[class*="icon" i]',
+        '[class*="badge" i]',
+        '[class*="orderGoods" i]',
+      ],
+      description: '1688 评价中的头像、规格和图标',
+    },
+    reviewBackgroundImages: {
+      selectors: [
+        '[class*="photo" i][style*="background-image"]',
+        '[class*="picture" i][style*="background-image"]',
+        '[class*="reviewPic" i][style*="background-image"]',
+        '[class*="commentPic" i][style*="background-image"]',
+      ],
+      description: '1688 以背景图显示的评价图',
+    },
+  },
+
   taobaoSearch: {
     fileInput: {
       selectors: [

@@ -21,6 +21,8 @@ export interface ImageCandidate {
   imageIndex: number;
   /** 与 1688 商品参考图的本地视觉相似度，0-1 */
   visualScore?: number;
+  /** 越小越优先：0 为 1688 详情页用户评价图，1 为淘宝买家秀补充图 */
+  preferenceRank?: number;
 }
 
 export interface SelectImagesOptions {
@@ -136,6 +138,8 @@ export function selectImages(
 
   // 有视觉分数时先保留更像货源的商品实拍，再考虑评价顺序。
   const sorted = [...candidates].sort((a, b) => {
+    const priorityDiff = (a.preferenceRank ?? 1) - (b.preferenceRank ?? 1);
+    if (priorityDiff !== 0) return priorityDiff;
     if (hasVisualScores) {
       const visualDiff = (b.visualScore ?? -1) - (a.visualScore ?? -1);
       if (Math.abs(visualDiff) > 0.000001) return visualDiff;
@@ -167,7 +171,7 @@ export function selectImages(
       rejected.push({ url: candidate.url, reason: 'too-small-file' });
       continue;
     }
-    if (visualFloor !== undefined && typeof candidate.visualScore === 'number') {
+    if (visualFloor !== undefined && typeof candidate.visualScore === 'number' && candidate.preferenceRank !== 0) {
       if (candidate.visualScore < opts.minVisualScore) {
         rejected.push({ url: candidate.url, reason: 'low-visual-similarity' });
         continue;

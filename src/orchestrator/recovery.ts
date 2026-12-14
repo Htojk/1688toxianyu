@@ -5,7 +5,7 @@ import { sendTabMessage } from '@/shared/messages';
 import type { PublishTask, TaskStatus } from '@/shared/types';
 import { log } from '@/services/logger';
 import { persistTaskSummary } from '@/services/task-store';
-import { advanceTask, completeReviewAttempt, failTask, sendExecuteStep, withOrchestratorLock } from './steps';
+import { advanceTask, complete1688ReviewCollection, completeReviewAttempt, failTask, sendExecuteStep, withOrchestratorLock } from './steps';
 import { applyEvent } from './task-machine';
 
 /**
@@ -50,6 +50,14 @@ async function failTimedOut(task: PublishTask): Promise<void> {
     const current = await getTask(task.id);
     if (!current || current.status !== task.status) return;
     if (!current.stepDeadline || Date.now() <= current.stepDeadline) return;
+    if (current.status === 'collecting-1688-reviews') {
+      await complete1688ReviewCollection(
+        current,
+        undefined,
+        '等待 1688 用户评价图超时，已继续用淘宝买家秀补图。',
+      );
+      return;
+    }
     if (current.status === 'collecting-reviews') {
       await completeReviewAttempt(current, '等待商品详情或评价列表超时。');
       return;

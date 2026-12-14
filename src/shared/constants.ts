@@ -27,6 +27,7 @@ const LOCAL_DEEPSEEK_API_KEY = typeof __DEEPSEEK_API_KEY__ === 'string' ? __DEEP
 export const ACTIVE_STATUSES: TaskStatus[] = [
   'created',
   'collecting-1688',
+  'collecting-1688-reviews',
   'searching-taobao',
   'collecting-reviews',
   'generating-copy',
@@ -37,12 +38,14 @@ export const ACTIVE_STATUSES: TaskStatus[] = [
 
 /** 等待标签页结果的步骤 */
 export const TAB_STEP_STATUSES: TaskStatus[] = [
+  'collecting-1688-reviews',
   'searching-taobao',
   'collecting-reviews',
   'filling-xianyu',
 ];
 
 export const SITE_BY_STATUS: Partial<Record<TaskStatus, string>> = {
+  'collecting-1688-reviews': '1688',
   'searching-taobao': 'taobao-image-search',
   'collecting-reviews': 'taobao-detail',
   'filling-xianyu': 'xianyu-publish',
