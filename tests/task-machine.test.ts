@@ -18,6 +18,7 @@ function makeTask(overrides: Partial<PublishTask> = {}): PublishTask {
       detailsText: '',
     },
     selectedImages: [],
+    automation: { taobaoSearch: true, buyerShow: true },
     currentStep: 'searching-taobao',
     retryCount: 0,
     ...overrides,
@@ -33,9 +34,73 @@ const error: TaskError = {
 };
 
 describe('任务状态机', () => {
+  it('基础流程关闭淘宝和买家秀时，选图后直接生成文案，不打开淘宝', () => {
+    const source = makeTask({
+      status: 'collecting-1688',
+      automation: { taobaoSearch: false, buyerShow: false },
+    });
+    const imageStep = applyEvent(source, { type: 'SOURCE_COLLECTED' }).task;
+    const next = applyEvent(imageStep, {
+      type: 'SOURCE_IMAGES_SELECTED',
+      images: [{
+        id: 'base-image',
+        kind: 'source',
+        url: 'https://cbu01.alicdn.com/a.jpg',
+        width: 800,
+        height: 800,
+        sourceReviewId: 'source-1688#0',
+      }],
+    }).task;
+    expect(next.status).toBe('generating-copy');
+    expect(next.selectedImages).toHaveLength(1);
+  });
+
+  it('淘宝图搜可选：只开图搜不做买家秀时，核对价格后直接生成文案', () => {
+    const task = makeTask({
+      status: 'searching-taobao',
+      automation: { taobaoSearch: true, buyerShow: false },
+    });
+    const next = applyEvent(task, {
+      type: 'TAOBAO_MATCHED',
+      match: {
+        url: 'https://item.taobao.com/item.htm?id=8',
+        title: '同款',
+        listingPrice: 39.9,
+        matchType: 'product-matched',
+      },
+    }).task;
+    expect(next.status).toBe('generating-copy');
+    expect(next.verifiedTaobaoPrices?.['https://item.taobao.com/item.htm?id=8']).toBe(39.9);
+  });
+
+  it('只开启买家秀但不开启淘宝时，1688 评价不足也直接进入文案，不强行打开淘宝', () => {
+    const task = makeTask({
+      status: 'collecting-1688-reviews',
+      automation: { taobaoSearch: false, buyerShow: true },
+    });
+    const next = applyEvent(task, {
+      type: 'SOURCE_REVIEWS_COLLECTED',
+      images: [],
+      enough: false,
+    }).task;
+    expect(next.status).toBe('generating-copy');
+  });
+
   it('先采集 1688 用户评价图，足够时跳过淘宝，不足时才去淘宝补图', () => {
     const source = makeTask({ status: 'collecting-1688' });
-    const reviewStep = applyEvent(source, { type: 'SOURCE_COLLECTED' }).task;
+    const imageStep = applyEvent(source, { type: 'SOURCE_COLLECTED' }).task;
+    expect(imageStep.status).toBe('selecting-images');
+    const reviewStep = applyEvent(imageStep, {
+      type: 'SOURCE_IMAGES_SELECTED',
+      images: [{
+        id: 'listing-image',
+        kind: 'source',
+        url: 'https://cbu01.alicdn.com/a.jpg',
+        width: 800,
+        height: 800,
+        sourceReviewId: 'source-1688#0',
+      }],
+    }).task;
     expect(reviewStep.status).toBe('collecting-1688-reviews');
 
     const one = {
@@ -150,6 +215,28 @@ describe('任务状态机', () => {
     expect(result.task.status).toBe('collecting-reviews');
     expect(result.task.taobaoMatch?.url).toContain('taobao.com');
     expect(result.task.activeTabId).toBeUndefined();
+  });
+
+  it('文案生成后进入独立的计算售价步骤，再进入发布页填写', () => {
+    const copy = applyEvent(makeTask({ status: 'generating-copy' }), {
+      type: 'COPY_GENERATED',
+      content: { title: '测试商品', description: '测试描述内容足够长。', price: 30, tags: ['测试'] },
+      usedFallback: true,
+    }).task;
+    expect(copy.status).toBe('calculating-price');
+    const priced = applyEvent({ ...copy, activeTabId: 88 }, {
+      type: 'PRICE_CALCULATED',
+      pricing: {
+        unitCost: 10,
+        shippingCost: 5,
+        minimumPrice: 25.01,
+        suggestedPrice: 31.5,
+        comparablePrices: [],
+      },
+    }).task;
+    expect(priced.status).toBe('filling-xianyu');
+    expect(priced.generatedContent?.price).toBe(30);
+    expect(priced.activeTabId).toBe(88);
   });
 
   it('拒绝与当前状态不符的事件（幂等）', () => {

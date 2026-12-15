@@ -20,6 +20,7 @@ import {
   manualCompleteTask,
   regenerateCopy,
   retryTask,
+  selectSourceImages,
   selectTaobaoProduct,
   startTask,
   supplementMappingAndSync,
@@ -172,6 +173,8 @@ async function routeMessage(message: RuntimeMessage, sender: chrome.runtime.Mess
       return regenerateCopy(message.taskId, message.facts, message.costs);
     case 'SELECT_TAOBAO_PRODUCT':
       return selectTaobaoProduct(message.taskId, message.url);
+    case 'SELECT_SOURCE_IMAGES':
+      return selectSourceImages(message.taskId, message.imageUrls);
     case 'MANUAL_COMPLETE_TASK':
       return manualCompleteTask(message.taskId);
     case 'SUPPLEMENT_MAPPING':

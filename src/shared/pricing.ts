@@ -34,15 +34,13 @@ export function planListingPrice(
   settings: Pick<AppSettings, 'defaultShippingCost' | 'priceRule'>,
   prices: number[] = [],
 ): PricingResult {
-  const unitCost = costs?.unitCost ?? (!source.unitPriceUncertain && source.price > 0 ? source.price : undefined);
-  const shippingCost = costs?.shippingCost ?? source.sourceShippingCost ?? settings.defaultShippingCost;
-  if (!isValidCost(unitCost) || !isValidCost(shippingCost)) {
-    const missing = [!isValidCost(unitCost) ? '单件采购成本' : '', !isValidCost(shippingCost) ? '单件运费' : ''].filter(Boolean).join('和');
-    const message = !isValidCost(shippingCost)
-      ? `未能确认 1688 的${missing}。请在货源页确认收货地区并展开运费明细后重试，或填写实际金额。`
-      : `请补充${missing}，再计算售价。`;
-    return { error: { code: ERRORS.PRICING_INPUT_REQUIRED, message } };
-  }
+  const unitCostEstimated = costs?.unitCost === undefined && (source.unitPriceUncertain === true || !(source.price > 0));
+  const fallbackUnitCost = isValidCost(settings.priceRule.fixedPrice) && settings.priceRule.fixedPrice > 0
+    ? settings.priceRule.fixedPrice
+    : 29.9;
+  const unitCost = costs?.unitCost ?? (!unitCostEstimated ? source.price : fallbackUnitCost);
+  const shippingEstimated = costs?.shippingCost === undefined && source.sourceShippingCost === undefined;
+  const shippingCost = costs?.shippingCost ?? source.sourceShippingCost ?? settings.defaultShippingCost ?? 8;
 
   const requiredCents = priceInCents(unitCost) + priceInCents(shippingCost) + MINIMUM_PROFIT_CENTS + 1;
   const minimumCents = Math.max(requiredCents, Math.ceil(settings.priceRule.minPrice * 100 - 0.000001) || 1);
@@ -56,5 +54,15 @@ export function planListingPrice(
     : comparablePrices.length % 2 ? marketPrice : (marketPrice + comparablePrices[medianIndex - 1]!) / 2;
   const referenceCents = Number.isFinite(reference) ? priceInCents(reference) : minimumCents;
   const suggestedPrice = Math.min(FIELD_LIMITS.priceMax, Math.max(minimumCents, referenceCents) / 100);
-  return { pricing: { unitCost, shippingCost, minimumPrice: minimumCents / 100, suggestedPrice, comparablePrices } };
+  return {
+    pricing: {
+      unitCost,
+      shippingCost,
+      minimumPrice: minimumCents / 100,
+      suggestedPrice,
+      comparablePrices,
+      unitCostEstimated,
+      shippingEstimated,
+    },
+  };
 }

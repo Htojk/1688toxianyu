@@ -27,10 +27,12 @@ const LOCAL_DEEPSEEK_API_KEY = typeof __DEEPSEEK_API_KEY__ === 'string' ? __DEEP
 export const ACTIVE_STATUSES: TaskStatus[] = [
   'created',
   'collecting-1688',
+  'selecting-images',
   'collecting-1688-reviews',
   'searching-taobao',
   'collecting-reviews',
   'generating-copy',
+  'calculating-price',
   'filling-xianyu',
   'waiting-confirmation',
   'saving-mapping',
@@ -56,7 +58,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   apiBaseUrl: DEEPSEEK_BASE_URL,
   apiKey: LOCAL_DEEPSEEK_API_KEY,
   model: DEEPSEEK_MODEL,
-  defaultShippingCost: null,
+  defaultShippingCost: 8,
   minImageSide: 500,
   priceRule: {
     mode: 'multiply',
@@ -74,6 +76,10 @@ export const DEFAULT_SETTINGS: AppSettings = {
   },
   debugScreenshots: false,
   reviewScrollRounds: 6,
+  features: {
+    taobaoSearch: false,
+    buyerShow: false,
+  },
   visionModel: '',
   visionMaxCandidates: 2,
 };

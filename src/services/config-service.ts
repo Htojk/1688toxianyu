@@ -10,6 +10,10 @@ function mergeSettings(stored: Partial<AppSettings> | undefined): AppSettings {
     ...(legacyDefaults ? { apiBaseUrl: DEFAULT_SETTINGS.apiBaseUrl, model: DEFAULT_SETTINGS.model } : {}),
     priceRule: { ...DEFAULT_SETTINGS.priceRule, ...(value.priceRule ?? {}) },
     timeouts: { ...DEFAULT_SETTINGS.timeouts, ...(value.timeouts ?? {}) },
+    features: {
+      taobaoSearch: value.features?.taobaoSearch === true,
+      buyerShow: value.features?.buyerShow === true,
+    },
   };
 }
 
@@ -31,6 +35,10 @@ export async function saveSettings(patch: Partial<AppSettings>): Promise<AppSett
     ...patch,
     priceRule: { ...current.priceRule, ...(patch.priceRule ?? {}) },
     timeouts: { ...current.timeouts, ...(patch.timeouts ?? {}) },
+    features: {
+      taobaoSearch: (patch.features ?? current.features).taobaoSearch,
+      buyerShow: (patch.features ?? current.features).buyerShow,
+    },
   };
   await chrome.storage.local.set({ [STORAGE_KEYS.settings]: merged });
   return merged;

@@ -1,9 +1,10 @@
-import { ACTIVE_STATUSES, ERRORS } from '@/shared/constants';
+import { ACTIVE_STATUSES, ERRORS, TARGET_REVIEW_IMAGES } from '@/shared/constants';
 import { isPricingError } from '@/shared/pricing';
 import type {
   GeneratedContent,
   ListingCosts,
   ListingFacts,
+  ListingPricing,
   PublishTask,
   TaobaoMatch,
   TaskError,
@@ -19,6 +20,12 @@ import type {
 
 export type TaskEvent =
   | { type: 'SOURCE_COLLECTED' }
+  | {
+      type: 'SOURCE_IMAGES_SELECTED';
+      images: TaskImage[];
+      reviewCount?: number;
+      warnings?: string[];
+    }
   | {
       type: 'SOURCE_REVIEWS_COLLECTED';
       images: TaskImage[];
@@ -36,6 +43,7 @@ export type TaskEvent =
       taobaoProductTitle?: string;
     }
   | { type: 'COPY_GENERATED'; content: GeneratedContent; usedFallback?: boolean }
+  | { type: 'PRICE_CALCULATED'; pricing: ListingPricing }
   | { type: 'REGENERATE_COPY'; facts: ListingFacts; costs?: ListingCosts }
   | { type: 'FORM_FILLED' }
   | { type: 'LISTING_PUBLISHED'; listing: XianyuListing }
@@ -60,11 +68,13 @@ export function isTerminalStatus(status: TaskStatus): boolean {
 }
 
 const FORWARD_TRANSITIONS: Partial<Record<TaskStatus, TaskStatus>> = {
-  'collecting-1688': 'collecting-1688-reviews',
+  'collecting-1688': 'selecting-images',
+  'selecting-images': 'generating-copy',
   'collecting-1688-reviews': 'searching-taobao',
   'searching-taobao': 'collecting-reviews',
   'collecting-reviews': 'generating-copy',
-  'generating-copy': 'filling-xianyu',
+  'generating-copy': 'calculating-price',
+  'calculating-price': 'filling-xianyu',
   'filling-xianyu': 'waiting-confirmation',
   'waiting-confirmation': 'saving-mapping',
   'saving-mapping': 'completed',
@@ -73,11 +83,13 @@ const FORWARD_TRANSITIONS: Partial<Record<TaskStatus, TaskStatus>> = {
 /** 事件与允许触发的源状态 */
 const EVENT_SOURCE_STATUS: Record<Exclude<TaskEvent['type'], 'FAIL' | 'RETRY' | 'CANCEL'>, TaskStatus> = {
   SOURCE_COLLECTED: 'collecting-1688',
+  SOURCE_IMAGES_SELECTED: 'selecting-images',
   SOURCE_REVIEWS_COLLECTED: 'collecting-1688-reviews',
   SEARCH_MORE: 'collecting-reviews',
   TAOBAO_MATCHED: 'searching-taobao',
   REVIEWS_COLLECTED: 'collecting-reviews',
   COPY_GENERATED: 'generating-copy',
+  PRICE_CALCULATED: 'calculating-price',
   REGENERATE_COPY: 'waiting-confirmation',
   FORM_FILLED: 'filling-xianyu',
   LISTING_PUBLISHED: 'waiting-confirmation',
@@ -142,8 +154,11 @@ export function applyEvent(task: PublishTask, event: TaskEvent, now = new Date()
     const oldPreviewError = resume === 'filling-xianyu' && task.lastError?.code === ERRORS.XIANYU_UPLOAD_FAILED &&
       task.lastError.selectorsTried?.uploadedImages === 1 && task.lastError.selectorsTried?.previewSlots === undefined;
     if (!resume || !ACTIVE_STATUSES.includes(resume)) return reject('缺少可恢复的步骤');
-    const retained1688Images = task.selectedImages.filter(
-      (image) => image.reviewSource === '1688' || image.sourceReviewId.startsWith('1688:'),
+    const retainedSourceImages = task.selectedImages.filter(
+      (image) =>
+        image.kind === 'source' ||
+        image.reviewSource === '1688' ||
+        image.sourceReviewId.startsWith('1688:'),
     );
     return {
       task: {
@@ -158,7 +173,7 @@ export function applyEvent(task: PublishTask, event: TaskEvent, now = new Date()
         taobaoCandidates: refreshCandidates ? undefined : task.taobaoCandidates,
         tmallFallback: resume === 'searching-taobao' ? undefined : task.tmallFallback,
         taobaoReviewAttempts: retryReviews ? [] : task.taobaoReviewAttempts,
-        selectedImages: retryReviews ? retained1688Images : task.selectedImages,
+        selectedImages: retryReviews ? retainedSourceImages : task.selectedImages,
         reviewCount: retryReviews ? undefined : task.reviewCount,
         verifiedTaobaoPrices: retryReviews ? undefined : task.verifiedTaobaoPrices,
         taobaoProductTitle: retryReviews ? undefined : task.taobaoProductTitle,
@@ -193,9 +208,21 @@ export function applyEvent(task: PublishTask, event: TaskEvent, now = new Date()
   const nextStatus =
     event.type === 'REVIEWS_COLLECTED'
       ? 'generating-copy'
-      : event.type === 'SOURCE_REVIEWS_COLLECTED'
-        ? event.enough ? 'generating-copy' : 'searching-taobao'
-        : FORWARD_TRANSITIONS[task.status];
+      : event.type === 'SOURCE_IMAGES_SELECTED'
+        ? event.images.length >= TARGET_REVIEW_IMAGES
+          ? 'generating-copy'
+          : task.automation?.buyerShow
+          ? 'collecting-1688-reviews'
+          : task.automation?.taobaoSearch ? 'searching-taobao' : 'generating-copy'
+        : event.type === 'SOURCE_REVIEWS_COLLECTED'
+          ? event.enough
+            ? 'generating-copy'
+            : task.automation?.taobaoSearch ? 'searching-taobao' : 'generating-copy'
+          : event.type === 'TAOBAO_MATCHED'
+            ? task.automation?.buyerShow ? 'collecting-reviews' : 'generating-copy'
+            : event.type === 'PRICE_CALCULATED'
+              ? 'filling-xianyu'
+              : FORWARD_TRANSITIONS[task.status];
   if (!nextStatus) return reject(`状态 ${task.status} 没有后续步骤`);
 
   const base: PublishTask = {
@@ -213,7 +240,22 @@ export function applyEvent(task: PublishTask, event: TaskEvent, now = new Date()
         searchStartIndex: event.startIndex, taobaoNextPage: event.nextPage,
         currentStepLabel: event.nextPage ? '当前页已查完，正在查找下一页同款' : '正在换用另一张 1688 主图寻找更多同款商家' }, changed: true };
     case 'SOURCE_COLLECTED':
-      return { task: { ...base, currentStepLabel: '已采集 1688 商品，准备优先采集 1688 用户评价图' }, changed: true };
+      return { task: { ...base, currentStepLabel: '1688 商品已采集，请选择要发布的图片' }, changed: true };
+    case 'SOURCE_IMAGES_SELECTED':
+      return {
+        task: {
+          ...base,
+          selectedImages: event.images,
+          reviewCount: event.reviewCount,
+          warnings: event.warnings,
+          currentStepLabel: nextStatus === 'searching-taobao'
+            ? `已选择 ${event.images.length} 张图片，准备开启淘宝图搜`
+            : nextStatus === 'collecting-1688-reviews'
+              ? `已选择 ${event.images.length} 张图片，准备优先采集买家秀`
+              : `已选择 ${event.images.length} 张图片，准备生成文案`,
+        },
+        changed: true,
+      };
     case 'SOURCE_REVIEWS_COLLECTED':
       return {
         task: {
@@ -224,7 +266,9 @@ export function applyEvent(task: PublishTask, event: TaskEvent, now = new Date()
           taobaoNextPage: undefined,
           currentStepLabel: event.enough
             ? `已采集 ${event.images.length} 张 1688 用户评价图，准备定价`
-            : `已采集 ${event.images.length} 张 1688 用户评价图，准备用淘宝买家秀补充`,
+            : task.automation?.taobaoSearch
+              ? `已有 ${event.images.length} 张图片，准备用淘宝买家秀补足`
+              : `已有 ${event.images.length} 张图片，准备生成文案`,
         },
         changed: true,
       };
@@ -237,7 +281,12 @@ export function applyEvent(task: PublishTask, event: TaskEvent, now = new Date()
           tmallFallback: undefined,
           taobaoNextPage: event.nextPage,
           taobaoReviewAttempts: event.match.matchType === 'manual' ? [] : task.taobaoReviewAttempts ?? [],
-          currentStepLabel: event.match.matchType === 'manual' ? '已接收手动选择的淘宝商品' : '已根据商品匹配程度和销量排列候选商家',
+          verifiedTaobaoPrices: event.match.listingPrice
+            ? { ...task.verifiedTaobaoPrices, [event.match.url]: event.match.listingPrice }
+            : task.verifiedTaobaoPrices,
+          currentStepLabel: nextStatus === 'generating-copy'
+            ? '已核对淘宝同款价格，未启用买家秀，准备生成文案'
+            : event.match.matchType === 'manual' ? '已接收手动选择的淘宝商品' : '已根据商品匹配程度和销量排列候选商家',
         },
         changed: true,
       };
@@ -262,6 +311,17 @@ export function applyEvent(task: PublishTask, event: TaskEvent, now = new Date()
           activeTabId: task.activeTabId,
           usedFallbackCopy: event.usedFallback,
           currentStepLabel: '文案已生成',
+        },
+        changed: true,
+      };
+    case 'PRICE_CALCULATED':
+      return {
+        task: {
+          ...base,
+          pricing: event.pricing,
+          generatedContent: task.generatedContent,
+          activeTabId: task.activeTabId,
+          currentStepLabel: '售价已计算，正在填写闲鱼发布页',
         },
         changed: true,
       };

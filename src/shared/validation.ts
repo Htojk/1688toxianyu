@@ -139,10 +139,16 @@ export function buildFallbackContent(params: {
   const specs = [...new Set(params.skuText?.map(s => clampText(s, 30)).filter(s => s && !baseTitle.includes(s)))];
   const single = specs.length === 1 ? specs[0] : undefined;
   const title = single && baseTitle.length + single.length < FIELD_LIMITS.titleMax ? baseTitle + ' ' + single : baseTitle;
-  const detail = single ? `这款是${single}。` : specs.length ? `有${specs.slice(0, 3).join('、')}这几种规格，拍前先对好款式。` : '';
+  const detail = single
+    ? `这款是${single}。`
+    : specs.length
+      ? `可选的规格有${specs.slice(0, 3).join('、')}，拍前先对好款式。`
+      : '具体样式和规格可以对照图片确认。';
   const closing = params.closing || '有哪处想问清楚的，直接问我就行。';
-  const description = `出${baseTitle}。${detail}\n\n${params.suggestedPrice}元出。${closing}`;
-  const tags = ['闲鱼', baseTitle, params.category, single, '诚心出'];
+  const templateIndex = listingTemplateIndex(baseTitle);
+  const template = XIANYU_LISTING_TEMPLATES[templateIndex]!;
+  const description = template.replace('{name}', baseTitle).replace('{detail}', detail).replace('{closing}', closing);
+  const tags = ['闲鱼', baseTitle, params.category, single, ['整理','分享','精选','实用'][templateIndex % 4]];
   return {
     title,
     description,
@@ -151,14 +157,36 @@ export function buildFallbackContent(params: {
   };
 }
 
+/** 10 套通用闲鱼发布模板。仅替换商品名、规格和收尾句，不虚构成色、经历或商家承诺。 */
+export const XIANYU_LISTING_TEMPLATES = [
+  '出一件{name}。{detail}\n\n[售价]出。{closing}',
+  '这次出的是{name}。{detail}\n\n[售价]出。{closing}',
+  '{name}，先把规格说清楚。{detail}\n\n[售价]出。{closing}',
+  '整理出一件{name}。{detail}\n\n[售价]出。{closing}',
+  '给有需要的人出一件{name}。{detail}\n\n[售价]出。{closing}',
+  '{name}的信息放在这里，方便对照。{detail}\n\n[售价]出。{closing}',
+  '出一件{name}，重点信息如下。{detail}\n\n[售价]出。{closing}',
+  '这次整理的是{name}。{detail}\n\n[售价]出。{closing}',
+  '有一件{name}可以出。{detail}\n\n[售价]出。{closing}',
+  '这件是{name}。{detail}\n\n[售价]出。{closing}',
+] as const;
+
+function listingTemplateIndex(name: string): number {
+  let hash = 0;
+  for (const character of name) hash = (hash * 31 + character.codePointAt(0)!) >>> 0;
+  return hash % XIANYU_LISTING_TEMPLATES.length;
+}
+
 /** 状态列表用于 UI 展示 */
 export const TASK_STATUS_LABELS: Record<TaskStatus, string> = {
   created: '已创建',
   'collecting-1688': '采集 1688 商品',
+  'selecting-images': '选择发布图片',
   'collecting-1688-reviews': '优先采集 1688 评价图',
   'searching-taobao': '淘宝图搜',
   'collecting-reviews': '淘宝买家秀补图',
   'generating-copy': '生成文案',
+  'calculating-price': '计算售价',
   'filling-xianyu': '填写闲鱼发布页',
   'waiting-confirmation': '等待人工确认发布',
   'saving-mapping': '保存货源映射',
@@ -170,10 +198,12 @@ export const TASK_STATUS_LABELS: Record<TaskStatus, string> = {
 /** 正常流程的步骤顺序（用于侧边栏进度展示） */
 export const FLOW_STEPS: TaskStatus[] = [
   'collecting-1688',
+  'selecting-images',
   'collecting-1688-reviews',
   'searching-taobao',
   'collecting-reviews',
   'generating-copy',
+  'calculating-price',
   'filling-xianyu',
   'waiting-confirmation',
   'saving-mapping',

@@ -6,10 +6,12 @@
 export type TaskStatus =
   | 'created'
   | 'collecting-1688'
+  | 'selecting-images'
   | 'collecting-1688-reviews'
   | 'searching-taobao'
   | 'collecting-reviews'
   | 'generating-copy'
+  | 'calculating-price'
   | 'filling-xianyu'
   | 'waiting-confirmation'
   | 'saving-mapping'
@@ -130,6 +132,8 @@ export interface ListingPricing {
   minimumPrice: number;
   suggestedPrice: number;
   comparablePrices: number[];
+  unitCostEstimated?: boolean;
+  shippingEstimated?: boolean;
 }
 
 export interface XianyuListing {
@@ -157,6 +161,8 @@ export interface PublishTask {
   createdAt: string;
   updatedAt: string;
   sourceProduct: SourceProduct;
+  /** 启动任务时保存的功能开关，避免任务中途修改设置影响当前流程 */
+  automation?: WorkflowFeatures;
   taobaoMatch?: TaobaoMatch;
   taobaoCandidates?: TaobaoMatch[];
   /** 只有翻页、换图后仍无淘宝同款才启用。 */
@@ -252,10 +258,16 @@ export interface AppSettings {
   debugScreenshots: boolean;
   /** 买家秀采集的分批滚动次数上限 */
   reviewScrollRounds: number;
+  features: WorkflowFeatures;
   /** 可选的多模态复核模型；留空时只使用本地视觉相似度 */
   visionModel: string;
   /** 单次最多送入视觉复核的候选数量，控制调用成本 */
   visionMaxCandidates: number;
+}
+
+export interface WorkflowFeatures {
+  taobaoSearch: boolean;
+  buyerShow: boolean;
 }
 
 export interface TaskSummary {
@@ -268,6 +280,7 @@ export interface TaskSummary {
   sourceTitle: string;
   sourceUrl: string;
   sourcePrice: number;
+  automation?: WorkflowFeatures;
   taobaoUrl?: string;
   taobaoReviewAttempts?: TaobaoReviewAttempt[];
   imageCount: number;

@@ -341,7 +341,13 @@ try {
     pageTurns.push({ visited, ...progress });
   });
   await panel.evaluate(async (defaultShippingCost) => {
-    await chrome.storage.local.set({ settings: { reviewScrollRounds: 1, defaultShippingCost } });
+    await chrome.storage.local.set({
+      settings: {
+        reviewScrollRounds: 1,
+        defaultShippingCost,
+        features: { taobaoSearch: true, buyerShow: true },
+      },
+    });
   }, manual || delayedReviewDrawer ? null : 6.5);
   if (delayedReviewDrawer) {
     await panel.getByRole('button', { name: '设置', exact: true }).click();
@@ -474,6 +480,8 @@ try {
   await button.waitFor();
   assert.equal(await button.count(), 1);
   await button.click();
+  await panel.getByRole('button', { name: '使用所选图片继续', exact: true }).waitFor({ timeout: 30000 });
+  await panel.getByRole('button', { name: '使用所选图片继续', exact: true }).click();
   if (manual) {
     await panel.getByText(/TAOBAO_IMAGE_UPLOAD_UNAVAILABLE/).waitFor({ timeout: 20000 });
     await panel.getByLabel('手动选好同款后，粘贴淘宝或天猫商品链接').fill(itemUrl);
@@ -618,7 +626,10 @@ try {
     const detail = context.pages().find((page) => page.url() === itemUrl);
     assert.ok(detail);
     assert.deepEqual(await detail.evaluate(() => window.reviewStats), { tab: 1, all: 1, photos: 1, scroll: 1 });
-    assert.deepEqual([...new Set(task.selectedImages.map(({ taobaoUrl }) => taobaoUrl))].sort(), [mostSoldUrl, itemUrl].sort());
+    assert.deepEqual(
+      [...new Set(task.selectedImages.map(({ taobaoUrl }) => taobaoUrl).filter(Boolean))].sort(),
+      [mostSoldUrl, itemUrl].sort(),
+    );
     assert.ok(task.selectedImages.every(({ url }) => !url.includes('duplicate')));
     assert.equal(modelRequests.length, 1);
     assert.equal(modelRequests[0].authorization, 'Bearer fixture-key');
@@ -641,7 +652,7 @@ try {
     assert.deepEqual(unloadWarnings, []);
     console.log('通过［图搜无可信同款］未访问高销量异款，报告原因并保留手动选款入口');
   } else {
-    assert.ok(task.selectedImages.every((image) => image.kind === 'review'));
+    assert.ok(task.selectedImages.every((image) => image.kind === 'review' || image.kind === 'source'));
     assert.ok(task.generatedContent.description.length > 0);
     if (quoteRefresh) {
       await panel.getByText('1688 当前收货地运费 ¥5.50', { exact: true }).waitFor();
@@ -667,7 +678,10 @@ try {
     }
 
     if (delayedReviewDrawer) {
-      const names = Array.from({length: 9}, (_, index) => `xianyu-${index + 1}.png`);
+      const names = Array.from(
+        { length: 9 },
+        (_, index) => `xianyu-${index + 1}.${index < 2 ? 'webp' : 'png'}`,
+      );
       assert.deepEqual(await publish.evaluate(() => window.received), uploadRetry ? [names, names.slice(4)] : [names]);
       await panel.getByLabel('单件采购成本（元）').fill('13.20');
       await panel.getByLabel('单件运费（元）').fill('5.10');

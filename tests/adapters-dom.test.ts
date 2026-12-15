@@ -92,13 +92,32 @@ describe('1688 商品解析', () => {
     expect(quote).toMatchObject({ price: 0.1, unitPriceUncertain: false, sourceShippingCost: 5.5 });
   });
 
-  it('按选中 SKU 读取单价，跳过只有区间价或条件包邮的报价', () => {
+  it('同一商品有多个展示价时优先采用最高价格，避免按低价引流 SKU 低估成本', () => {
     const doc = win.document as unknown as Document;
     win.document.body.innerHTML = `<div id="mainPrice">￥0.10–￥0.80</div>
       <div data-sku-id="1234" aria-selected="true">铜钱 ￥0.40</div><div class="offer-logistics">满 100 元包邮</div>`;
     expect(capture1688Pricing('123456', SELECTORS.ali1688, undefined, doc, win.location.href))
-      .toEqual({ price: 0.4, unitPriceUncertain: false, sourceSkuId: '1234', sourceShippingCost: undefined });
-    expect(capture1688Pricing('123456', SELECTORS.ali1688, '9999', doc, win.location.href).unitPriceUncertain).toBe(true);
+      .toEqual({ price: 0.8, unitPriceUncertain: false, sourceSkuId: '1234', sourceShippingCost: undefined });
+    expect(capture1688Pricing('123456', SELECTORS.ali1688, '9999', doc, win.location.href).price).toBe(0.8);
+  });
+  it('页面结构化 SKU 报价有多个价格时选择最高采购价', () => {
+    win.document.body.innerHTML = `
+      <div id="mainPrice">￥2.00–￥5.00</div>
+      <div class="offer-logistics">送至西安 运费￥6</div>
+      <script>
+        window.context = { result: {
+          global: { globalData: { model: { tradeModel: { offerId: '123456' } } } },
+          data: { mainPrice: { fields: {
+            finalPriceModel: { tradeWithoutPromotion: { skuMapOriginal: [
+              { skuId: '1', price: '2.00' }, { skuId: '2', price: '5.00' }, { skuId: '3', price: '3.50' }
+            ] } },
+            priceModel: { currentPrices: [{ beginAmount: 1, price: '2.00' }] }
+          } } }
+        } };
+      </script>`;
+    const quote = capture1688Pricing('123456', SELECTORS.ali1688, '2', win.document as unknown as Document, win.location.href);
+    expect(quote.price).toBe(5);
+    expect(quote.sourceShippingCost).toBe(6);
   });
   it('提取标题、价格、主图、SKU 与描述', () => {
     win.document.head.innerHTML = `

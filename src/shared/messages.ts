@@ -34,6 +34,7 @@ export type RuntimeMessage =
   | { type: 'RETRY_TASK'; taskId: string }
   | { type: 'REGENERATE_COPY'; taskId: string; facts: ListingFacts; costs?: ListingCosts }
   | { type: 'SELECT_TAOBAO_PRODUCT'; taskId: string; url: string }
+  | { type: 'SELECT_SOURCE_IMAGES'; taskId: string; imageUrls: string[] }
   | { type: 'MANUAL_COMPLETE_TASK'; taskId: string }
   | { type: 'SUPPLEMENT_MAPPING'; mappingId: string; xianyuUrl: string; xianyuItemId?: string }
   | { type: 'OPEN_SIDE_PANEL' }

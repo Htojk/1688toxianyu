@@ -351,7 +351,11 @@ export async function collectAndSelectImages(
         reviewIndex: index - existing.length,
         imageIndex: 0,
         visualScore: visual?.score,
-        preferenceRank: visualRecord.reviewSource === '1688' || visualRecord.sourceReviewId.startsWith('1688:') ? 0 : 1,
+        preferenceRank: visualRecord.kind === 'source'
+          ? 0
+          : visualRecord.reviewSource === '1688' || visualRecord.sourceReviewId.startsWith('1688:')
+            ? 1
+            : 2,
       },
     });
   }
@@ -393,7 +397,7 @@ export async function collectAndSelectImages(
         reviewIndex: item.ref.review.index,
         imageIndex: item.ref.imageIndex,
         visualScore: visual?.score,
-        preferenceRank: reviewSource === '1688' ? 0 : 1,
+        preferenceRank: reviewSource === '1688' ? 1 : 2,
       },
     });
   }

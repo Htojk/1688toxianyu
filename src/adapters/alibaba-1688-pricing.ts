@@ -34,6 +34,14 @@ export function capture1688Pricing(
     const prices = [...withSeparatedQuantity.matchAll(/¥(\d+(?:\.\d{1,2})?)(?![\d.]|(?:件|个|套|包|盒|条|只|双|支)起)/gu)];
     return prices.length === 1 ? amount(prices[0]?.[1]) : undefined;
   };
+  const pricesOf = (text: string): number[] => {
+    const value = compact(text);
+    const exact = amount(value);
+    if (exact !== undefined && exact > 0) return [exact];
+    return [...value.matchAll(/[¥￥](\d+(?:\.\d{1,2})?)(?![\d.])/gu)]
+      .map((match) => amount(match[1]))
+      .filter((price): price is number => price !== undefined && price > 0);
+  };
 
   const selectedRow = readElements('selectedSku')[0];
   const selectedSkuId = selectedRow?.getAttribute('data-sku-id') || undefined;
@@ -53,23 +61,33 @@ export function capture1688Pricing(
   const skuQuote = Array.isArray(skuQuotes) && skuId ? skuQuotes.find((quote) => String(quote?.skuId) === skuId) : undefined;
   const rowPrice = selectedRow && selectedSkuId === skuId ? priceOf(textOf(selectedRow)) : undefined;
   const structuredPrice = amount(skuQuote?.price);
+  const allSkuPrices = Array.isArray(skuQuotes)
+    ? skuQuotes.map((quote) => amount(quote?.price)).filter((value): value is number => value !== undefined && value > 0)
+    : [];
   const priceElements = readElements('price');
   const visiblePrices = priceElements.filter((element) => element.tagName !== 'META');
-  const visibleRange = visiblePrices.some((element) => /\d[~～至到—–-]¥?\d/u.test(compact(textOf(element))));
-  const displayedPrice = (visiblePrices.length ? visiblePrices : priceElements).map((element) => priceOf(textOf(element)))
-    .find((price) => price !== undefined && price > 0);
+  const displayCandidates = (visiblePrices.length ? visiblePrices : priceElements)
+    .map((element) => pricesOf(textOf(element)))
+    .find((values) => values.length > 0) ?? [];
   const saleLabel = [...doc.querySelectorAll('span')].find((element) => element.textContent?.trim() === '热销款' &&
     !element.closest('[hidden], [aria-hidden="true"]') && element.getBoundingClientRect().width > 0);
   const hotPrice = [saleLabel?.parentElement, saleLabel?.parentElement?.parentElement].map((element) =>
     element && textOf(element).length < 90 ? priceOf(textOf(element)) : undefined,
   ).find((value) => value !== undefined && value > 0);
   const tiers = fields?.priceModel?.currentPrices;
-  const singleUnitTiers = Array.isArray(tiers) ? [...new Set(tiers.filter((tier) => Number(tier?.beginAmount) === 1)
-    .map((tier) => amount(tier.price)).filter((value) => value !== undefined))] : [];
-  const differentSku = !!savedSkuId && ((selectedSkuId && selectedSkuId !== savedSkuId) ||
-    (!selectedSkuId && urlSkuId !== savedSkuId));
-  const offerPrice = differentSku || visibleRange ? undefined : hotPrice ?? displayedPrice;
-  const price = rowPrice ?? structuredPrice ?? offerPrice ?? (!skuId && singleUnitTiers.length === 1 ? singleUnitTiers[0] : undefined);
+  const tierPrices = Array.isArray(tiers)
+    ? tiers.map((tier) => amount(tier.price)).filter((value): value is number => value !== undefined && value > 0)
+    : [];
+  const priceCandidates = [
+    rowPrice,
+    structuredPrice,
+    hotPrice,
+    ...displayCandidates,
+    ...allSkuPrices,
+    ...tierPrices,
+  ].filter((value): value is number => value !== undefined && value > 0);
+  // 商品存在多个规格时优先使用最高展示价，避免按最低引流 SKU 低估采购成本。
+  const price = priceCandidates.length > 0 ? Math.max(...priceCandidates) : undefined;
 
   // 详情页会更换物流模块的类名，也会把“运费”、货币符号、整数和小数拆到相邻节点。
   // 只沿配送文案向上找短行，不能用整页文本，否则推荐商品和售后保障也会参与报价。

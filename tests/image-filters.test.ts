@@ -95,13 +95,13 @@ describe('selectImages', () => {
   it('1688 用户评价图优先于视觉分更高但来自淘宝的补图', () => {
     const source1688 = makeCandidate({
       sourceReviewId: '1688:https://detail.1688.com/offer/1.html#r1',
-      preferenceRank: 0,
+      preferenceRank: 1,
       visualScore: 0.12,
       reviewIndex: 8,
     });
     const taobao = makeCandidate({
       sourceReviewId: 'https://item.taobao.com/item.htm?id=1#r1',
-      preferenceRank: 1,
+      preferenceRank: 2,
       visualScore: 0.96,
       reviewIndex: 0,
     });
@@ -109,6 +109,21 @@ describe('selectImages', () => {
     expect(result.selected).toHaveLength(1);
     expect(result.selected[0]?.url).toBe(source1688.url);
     expect(result.rejected.some((item) => item.reason === 'low-visual-similarity')).toBe(false);
+  });
+
+  it('用户在选图步骤确认的 1688 商品图优先于后续评价图', () => {
+    const selectedSource = makeCandidate({
+      sourceReviewId: 'source-1688#0',
+      preferenceRank: 0,
+      visualScore: 0.1,
+    });
+    const sourceReview = makeCandidate({
+      sourceReviewId: '1688:https://detail.1688.com/offer/1.html#r1',
+      preferenceRank: 1,
+      visualScore: 0.99,
+    });
+    const result = selectImages([sourceReview, selectedSource], { maxImages: 1, visualMargin: 0.1 });
+    expect(result.selected[0]?.url).toBe(selectedSource.url);
   });
 });
 

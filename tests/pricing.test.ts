@@ -13,11 +13,16 @@ describe('闲鱼单件定价', () => {
     expect(expectedProfit(30.42, pricing!)).toBe(10.01);
   });
 
-  it('区间价和未知运费要求确认，逐件填写的零运费有效', () => {
+  it('采购价或运费未读到时使用保守估算继续，不阻塞流程', () => {
     const source = { price: 1, unitPriceUncertain: true };
-    const missing = planListingPrice(source, undefined, DEFAULT_SETTINGS);
-    expect(missing.error?.code).toBe(ERRORS.PRICING_INPUT_REQUIRED);
-    expect(missing.error?.message).toContain('单件采购成本和单件运费');
+    const estimated = planListingPrice(source, undefined, DEFAULT_SETTINGS);
+    expect(estimated.pricing).toMatchObject({
+      unitCost: 29.9,
+      shippingCost: 8,
+      minimumPrice: 47.91,
+      unitCostEstimated: true,
+      shippingEstimated: true,
+    });
     expect(planListingPrice(source, { unitCost: 3.35, shippingCost: 0 }, DEFAULT_SETTINGS).pricing?.minimumPrice).toBe(13.36);
   });
 

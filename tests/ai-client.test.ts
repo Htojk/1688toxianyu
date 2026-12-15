@@ -39,7 +39,8 @@ describe('闲鱼文案', () => {
     expect(result.usedFallback).toBe(true);
     expect(result.content.title).toBe('黑檀乒乓拍 横拍');
     expect(result.content.condition).toBe('99新');
-    expect(result.content.description).toContain('搬家带不走。出黑檀乒乓拍。');
+    expect(result.content.description).toContain('搬家带不走。');
+    expect(result.content.description).toContain('黑檀乒乓拍');
     expect(result.content.description).toContain('99新，还剩3套。');
     expect(result.content.description.match(/27\.5元/g)).toHaveLength(1);
     expect(result.content.description).not.toMatch(/成色 |转卖原因|规格参考|同款标题/);

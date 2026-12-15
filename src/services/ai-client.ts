@@ -189,7 +189,7 @@ export async function generateCopy(input: AiCopyInput, settings: AppSettings, si
       content: composeListing(fallback, input.listingFacts),
       usedFallback: true,
       usedAI: false,
-      warning: '未配置模型 API Key，已使用模板文案，可在设置中补充后重新生成。',
+      warning: 'AI 增强未启用：未配置用户 API Key，已自动使用内置的 10 套闲鱼发布模板。',
       issues: [],
     };
   }
@@ -232,8 +232,8 @@ export async function generateCopy(input: AiCopyInput, settings: AppSettings, si
     usedFallback: true,
     usedAI: false,
     warning: lastError
-      ? `模型调用失败，已使用模板文案：${lastError}`
-      : '模型输出不合法，已使用模板文案。',
+      ? `AI 调用失败，已使用内置闲鱼发布模板：${lastError}`
+      : 'AI 输出不合法，已使用内置闲鱼发布模板。',
     issues: [],
   };
 }

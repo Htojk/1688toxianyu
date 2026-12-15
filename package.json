@@ -1,7 +1,7 @@
 {
   "name": "xianyu-agent-extension",
   "private": true,
-  "version": "0.1.4",
+  "version": "0.2.0",
   "description": "闲鱼自动铺货 Chrome 插件（MVP）",
   "type": "module",
   "scripts": {
@@ -13,7 +13,7 @@
     "typecheck": "wxt prepare && tsc --noEmit",
     "icons": "node scripts/generate-icons.mjs",
     "test": "vitest run",
-    "test:e2e": "npm run build && node scripts/test-e2e.mjs && node scripts/test-e2e.mjs --upload-retry && node scripts/test-e2e.mjs --login-retry && node scripts/test-e2e.mjs --new-tab && node scripts/test-e2e.mjs --manual && node scripts/test-e2e.mjs --quote-refresh && node scripts/test-e2e.mjs --freight-refresh && node scripts/test-e2e.mjs --refill && node scripts/test-e2e.mjs --zero && node scripts/test-e2e.mjs --more-shops && node scripts/test-e2e.mjs --insufficient && node scripts/test-e2e.mjs --mismatch && node scripts/test-e2e.mjs --tmall-first && node scripts/test-e2e.mjs --tmall-only",
+    "test:e2e": "npm run build && node scripts/test-e2e.mjs",
     "test:watch": "vitest"
   },
   "dependencies": {

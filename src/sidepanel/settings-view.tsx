@@ -68,6 +68,13 @@ export function SettingsView() {
     setSavedNotice(null);
   };
 
+  const updateFeature = (key: keyof AppSettings['features'], value: boolean) => {
+    setSettings((prev) =>
+      prev ? { ...prev, features: { ...prev.features, [key]: value } } : prev,
+    );
+    setSavedNotice(null);
+  };
+
   const validate = (): string | null => {
     if (!settings.apiBaseUrl.trim()) return '模型接口地址不能为空';
     try {
@@ -167,7 +174,38 @@ export function SettingsView() {
       {error && <div className="error-box">{error}</div>}
 
       <div className="card">
-        <h3>文案模型</h3>
+        <h3>铺货流程增强</h3>
+        <label className="field" style={{ display: 'flex', alignItems: 'flex-start', gap: 8 }}>
+          <input
+            type="checkbox"
+            checked={settings.features.taobaoSearch}
+            onChange={(event) => updateFeature('taobaoSearch', event.target.checked)}
+            style={{ width: 'auto', marginTop: 2 }}
+          />
+          <span style={{ margin: 0 }}>
+            开启淘宝图搜（可选）
+            <span className="muted small"> 默认关闭。关闭时不会打开淘宝页面。</span>
+          </span>
+        </label>
+        <label className="field" style={{ display: 'flex', alignItems: 'flex-start', gap: 8 }}>
+          <input
+            type="checkbox"
+            checked={settings.features.buyerShow}
+            onChange={(event) => updateFeature('buyerShow', event.target.checked)}
+            style={{ width: 'auto', marginTop: 2 }}
+          />
+          <span style={{ margin: 0 }}>
+            开启买家秀采集（可选）
+            <span className="muted small"> 先采集 1688 用户评价图；开启淘宝图搜时再用淘宝买家秀补缺口。</span>
+          </span>
+        </label>
+        <div className="muted small">
+          两个开关默认都关闭。基础流程只使用你在“选择图片”步骤确认的 1688 商品图。
+        </div>
+      </div>
+
+      <div className="card">
+        <h3>AI 文案增强（可选）</h3>
         <button type="button" className="btn small" onClick={() => {
           const sameHost = describeHostPermission(settings.apiBaseUrl) === describeHostPermission(DEEPSEEK_BASE_URL);
           setSettings({ ...settings, apiBaseUrl: DEEPSEEK_BASE_URL, model: DEEPSEEK_MODEL, apiKey: sameHost ? settings.apiKey : '' });
@@ -218,7 +256,8 @@ export function SettingsView() {
           </button>
         </div>
         <div className="muted small" style={{ marginTop: 6 }}>
-          未配置 API Key 时插件会使用模板文案，流程不会中断。
+          AI 增强仅在用户填写自己的 API Key 后启用。未配置或调用失败时，自动使用内置的 10 套闲鱼发布模板，
+          文案预览、编辑和发布流程仍会保留。
         </div>
       </div>
 

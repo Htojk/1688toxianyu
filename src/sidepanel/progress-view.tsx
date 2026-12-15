@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { ERRORS, MAX_TAOBAO_MERCHANTS, REVIEW_IMAGE_WARNING_THRESHOLD, STORAGE_KEYS, TARGET_REVIEW_IMAGES } from '@/shared/constants';
-import type { ListingFacts, PublishTask, TaskSummary } from '@/shared/types';
+import type { ListingFacts, PublishTask, TaskStatus, TaskSummary } from '@/shared/types';
 import type { ApiResponse } from '@/shared/messages';
 import { sendRuntimeMessage } from '@/shared/messages';
 import { expectedProfit, isPricingError } from '@/shared/pricing';
@@ -25,10 +25,12 @@ const EMPTY_LISTING_FACTS: ListingFacts = { condition: '', quantity: '', reason:
 
 const STEP_DESCRIPTIONS: Record<string, string> = {
   'collecting-1688': '提取标题、价格、SKU、主图和来源链接',
+  'selecting-images': '确认要上传的 1688 商品图，最多 9 张',
   'collecting-1688-reviews': '优先读取 1688 详情页的用户评价真实图片，够数后不再去淘宝找图',
   'searching-taobao': '优先按销量逐家查淘宝店，翻页和换图后仍无淘宝同款才用天猫备选',
   'collecting-reviews': `只补 1688 评价图不足的部分；跨店去重并尽量凑齐 ${TARGET_REVIEW_IMAGES} 张，最多查 ${MAX_TAOBAO_MERCHANTS} 家`,
-  'generating-copy': '按单件成本和运费核算最低标价，再生成定价和文案',
+  'generating-copy': '用户配置 AI 时增强生成；否则从 10 套内置闲鱼模板自动生成',
+  'calculating-price': '按 1688 自动采集的最高采购价和运费计算闲鱼售价',
   'filling-xianyu': '上传图片并填写闲鱼发布表单',
   'waiting-confirmation': '请人工检查后点击闲鱼发布按钮（插件不会自动发布）',
   'saving-mapping': '捕获闲鱼商品链接并写入货源映射',
@@ -38,11 +40,12 @@ const STEP_DESCRIPTIONS: Record<string, string> = {
 function stepClass(
   index: number,
   summary: TaskSummary | null,
+  steps: TaskStatus[] = FLOW_STEPS,
 ): 'done' | 'active' | 'failed' | 'pending' {
   if (!summary) return 'pending';
-  const currentIndex = FLOW_STEPS.indexOf(summary.status);
+  const currentIndex = steps.indexOf(summary.status);
   const failedIndex =
-    summary.status === 'failed' && summary.failedStep ? FLOW_STEPS.indexOf(summary.failedStep) : -1;
+    summary.status === 'failed' && summary.failedStep ? steps.indexOf(summary.failedStep) : -1;
 
   if (failedIndex >= 0) {
     if (index === failedIndex) return 'failed';
@@ -65,6 +68,7 @@ export function ProgressView({ onOpenMappings }: ProgressViewProps) {
   const [listingFacts, setListingFacts] = useState<ListingFacts>(EMPTY_LISTING_FACTS);
   const [unitCostText, setUnitCostText] = useState('');
   const [shippingCostText, setShippingCostText] = useState('');
+  const [sourceImageUrls, setSourceImageUrls] = useState<string[]>([]);
   const [notice, setNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -135,6 +139,21 @@ export function ProgressView({ onOpenMappings }: ProgressViewProps) {
     };
   }, [summary?.id, summary?.imageCount]);
 
+  useEffect(() => {
+    if (!task || task.status !== 'selecting-images') {
+      setSourceImageUrls([]);
+      return;
+    }
+    const chosen = task.selectedImages
+      .filter((image) => image.kind === 'source')
+      .map((image) => image.url);
+    setSourceImageUrls(
+      chosen.length > 0
+        ? chosen
+        : task.sourceProduct.mainImages.slice(0, Math.min(6, TARGET_REVIEW_IMAGES)),
+    );
+  }, [task?.id, task?.status]);
+
   const runAction = async (fn: () => Promise<ApiResponse>, successText?: string) => {
     setBusy(true);
     setNotice(null);
@@ -159,6 +178,28 @@ export function ProgressView({ onOpenMappings }: ProgressViewProps) {
     if (!summary) return;
     if (!window.confirm('取消当前任务？已生成的映射记录会保留，但流程不会继续。')) return;
     void runAction(() => sendRuntimeMessage({ type: 'CANCEL_TASK', taskId: summary.id }), '任务已取消');
+  };
+
+  const toggleSourceImage = (url: string) => {
+    if (!task) return;
+    setSourceImageUrls((current) => {
+      const next = current.includes(url)
+        ? current.filter((entry) => entry !== url)
+        : [...current, url].slice(0, TARGET_REVIEW_IMAGES);
+      return task.sourceProduct.mainImages.filter((entry) => next.includes(entry));
+    });
+  };
+
+  const confirmSourceImages = () => {
+    if (!summary || sourceImageUrls.length === 0) return;
+    void runAction(
+      () => sendRuntimeMessage({
+        type: 'SELECT_SOURCE_IMAGES',
+        taskId: summary.id,
+        imageUrls: sourceImageUrls,
+      }),
+      '已保存图片选择，正在继续铺货',
+    );
   };
 
   const submitManualLink = () => {
@@ -217,6 +258,15 @@ export function ProgressView({ onOpenMappings }: ProgressViewProps) {
   const content = task?.generatedContent ?? summary.generatedContent;
   const pricing = summary.pricing;
   const isActive = !['completed', 'failed', 'cancelled'].includes(summary.status);
+  const flowSteps = FLOW_STEPS.filter((step) => {
+    if (!summary.automation) return true;
+    if (step === 'collecting-1688-reviews') return summary.automation.buyerShow;
+    if (step === 'searching-taobao') return summary.automation.taobaoSearch;
+    if (step === 'collecting-reviews') {
+      return summary.automation.buyerShow && summary.automation.taobaoSearch;
+    }
+    return true;
+  });
   const updateCopy = () => runAction(() => sendRuntimeMessage({ type: 'REGENERATE_COPY', taskId: summary.id,
     facts: listingFacts, costs: {
       unitCost: unitCostText === '' ? undefined : Number(unitCostText),
@@ -227,7 +277,7 @@ export function ProgressView({ onOpenMappings }: ProgressViewProps) {
       <label className="field">
         <span>单件采购成本（元）</span>
         <input type="number" min="0" max={FIELD_LIMITS.priceMax} step="0.01" value={unitCostText}
-          placeholder={task?.sourceProduct.unitPriceUncertain || summary.sourcePrice <= 0 ? '填写实际成本' : `货源价 ${summary.sourcePrice.toFixed(2)}`}
+          placeholder={task?.sourceProduct.unitPriceUncertain || summary.sourcePrice <= 0 ? '自动保守估算' : `1688最高价 ${summary.sourcePrice.toFixed(2)}`}
           onChange={(event) => setUnitCostText(event.target.value)} />
       </label>
       <label className="field">
@@ -260,7 +310,7 @@ export function ProgressView({ onOpenMappings }: ProgressViewProps) {
             </a>
           )}
           <div className="spacer" />
-          <span className="muted">货源价 ¥{summary.sourcePrice.toFixed(2)}</span>
+          <span className="muted">1688最高价 ¥{summary.sourcePrice.toFixed(2)}</span>
         </div>
         {task?.id === summary.id && task.sourceProduct.sourceShippingCost !== undefined && (
           <div className="muted small" style={{ marginTop: 4 }}>
@@ -314,6 +364,43 @@ export function ProgressView({ onOpenMappings }: ProgressViewProps) {
           </div>
         )}
       </div>
+
+      {summary.status === 'selecting-images' && task?.id === summary.id && (
+        <div className="card">
+          <h3>选择发布图片</h3>
+          <div className="muted small" style={{ marginBottom: 8 }}>
+            从 1688 商品图中确认要上传到闲鱼的图片，最多 {TARGET_REVIEW_IMAGES} 张。后续开启买家秀时，只会用真实评价图补足剩余位置。
+          </div>
+          <div className="source-image-choice-grid">
+            {task.sourceProduct.mainImages.map((url, index) => {
+              const selected = sourceImageUrls.includes(url);
+              return (
+                <label key={url} className={`source-image-choice ${selected ? 'selected' : ''}`}>
+                  <input
+                    type="checkbox"
+                    checked={selected}
+                    onChange={() => toggleSourceImage(url)}
+                  />
+                  <img src={url} alt={`1688 商品图 ${index + 1}`} />
+                  <span>图 {index + 1}</span>
+                </label>
+              );
+            })}
+          </div>
+          <div className="row" style={{ marginTop: 10 }}>
+            <span className="muted small">已选 {sourceImageUrls.length} 张</span>
+            <div className="spacer" />
+            <button
+              type="button"
+              className="btn primary"
+              disabled={busy || sourceImageUrls.length === 0}
+              onClick={confirmSourceImages}
+            >
+              使用所选图片继续
+            </button>
+          </div>
+        </div>
+      )}
 
       {summary.status === 'failed' && (
         <div className="card">
@@ -445,13 +532,13 @@ export function ProgressView({ onOpenMappings }: ProgressViewProps) {
       <div className="card">
         <h3>流程进度</h3>
         <div className="steps">
-          {FLOW_STEPS.map((step, index) => {
-            const state = stepClass(index, summary);
+          {flowSteps.map((step, index) => {
+            const state = stepClass(index, summary, flowSteps);
             return (
               <div key={step} className={`step ${state}`}>
                 <div className="rail">
                   <div className="dot" />
-                  {index < FLOW_STEPS.length - 1 && <div className="line" />}
+                  {index < flowSteps.length - 1 && <div className="line" />}
                 </div>
                 <div>
                   <div className="label">{TASK_STATUS_LABELS[step]}</div>

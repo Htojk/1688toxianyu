@@ -94,7 +94,8 @@ export async function recoverActiveTasks(): Promise<void> {
         }
         continue;
       }
-      if (task.status === 'generating-copy' || task.status === 'saving-mapping' || task.status === 'created' || task.status === 'collecting-1688') {
+      if (task.status === 'generating-copy' || task.status === 'calculating-price' ||
+          task.status === 'saving-mapping' || task.status === 'created' || task.status === 'collecting-1688') {
         void advanceTask(task.id);
         continue;
       }

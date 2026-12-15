@@ -59,6 +59,7 @@ export function summarizeTask(task: PublishTask): TaskSummary {
     sourceTitle: task.sourceProduct.title,
     sourceUrl: task.sourceProduct.sourceUrl,
     sourcePrice: task.sourceProduct.price,
+    automation: task.automation,
     taobaoUrl: task.taobaoMatch?.url,
     taobaoReviewAttempts: task.taobaoReviewAttempts,
     taobaoSearchImageUrl: task.taobaoSearchImageUrl,

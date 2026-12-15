@@ -1,19 +1,4 @@
 import { defineConfig } from 'wxt';
-import { existsSync, readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
-
-function readDeepSeekKey(): string {
-  const fromEnvironment = process.env.DEEPSEEK_API_KEY?.trim();
-  if (fromEnvironment) return fromEnvironment;
-  const localFile = resolve(process.cwd(), '.env.local');
-  if (!existsSync(localFile)) return '';
-  const line = readFileSync(localFile, 'utf8')
-    .split(/\r?\n/u)
-    .find((entry) => entry.startsWith('DEEPSEEK_API_KEY='));
-  return line?.slice('DEEPSEEK_API_KEY='.length).trim() ?? '';
-}
-
-const bundledDeepSeekKey = readDeepSeekKey();
 
 // 详见 design doc: docs/xianyu-agent-extension-architecture.md（项目根目录同名文件）
 export default defineConfig({
@@ -23,14 +8,15 @@ export default defineConfig({
   manifestVersion: 3,
   vite: () => ({
     define: {
-      __DEEPSEEK_API_KEY__: JSON.stringify(bundledDeepSeekKey),
+      // 对外版本不内置任何模型密钥；用户只能在自己的浏览器设置里填写。
+      __DEEPSEEK_API_KEY__: JSON.stringify(''),
     },
   }),
   manifest: {
     name: '闲鱼自动铺货助手',
     description:
       '从 1688 采集商品，经淘宝图搜与买家秀采集，生成闲鱼文案并自动填写发布页；发布由用户人工确认。',
-    version: '0.1.4',
+    version: '0.2.0',
     permissions: ['storage', 'tabs', 'scripting', 'sidePanel', 'alarms', 'activeTab'],
     host_permissions: [
       'https://*.1688.com/*',

@@ -54,8 +54,7 @@ import type {
 import { isPricingError, isValidCost, meetsPriceFloor, planListingPrice } from '@/shared/pricing';
 import { generateCopy } from '@/services/ai-client';
 import { getSettings } from '@/services/config-service';
-import { refresh1688Pricing } from '@/services/source-pricing-service';
-import { collectAndSelectImages, listTaskImages } from '@/services/image-service';
+import { collectAndSelectImages, downloadImage, listTaskImages } from '@/services/image-service';
 import { log } from '@/services/logger';
 import { notifySourceTab, persistTaskSummary } from '@/services/task-store';
 import { rankTaobaoCandidatesVisually } from '@/services/visual-match-service';
@@ -176,6 +175,7 @@ export async function startTask(
     if (existing) {
       return { ok: true, data: summarizeTask(existing) };
     }
+    const settings = await getSettings();
     const timestamp = nowIso();
     const task: PublishTask = {
       id,
@@ -183,6 +183,10 @@ export async function startTask(
       createdAt: timestamp,
       updatedAt: timestamp,
       sourceProduct,
+      automation: {
+        taobaoSearch: settings.features.taobaoSearch,
+        buyerShow: settings.features.buyerShow,
+      },
       selectedImages: [],
       currentStep: 'collecting-1688',
       currentStepLabel: '正在采集 1688 商品信息',
@@ -193,6 +197,83 @@ export async function startTask(
     await log('info', '任务已创建', task.id, { sourceUrl: sourceProduct.sourceUrl });
     await advanceTaskLocked(task.id);
     return { ok: true, data: summarizeTask(task) };
+  });
+}
+
+export async function selectSourceImages(
+  taskId: string,
+  imageUrls: string[],
+): Promise<ApiResponse> {
+  return withOrchestratorLock(async () => {
+    const task = await getTask(taskId);
+    if (!task || task.status !== 'selecting-images') {
+      return {
+        ok: false,
+        error: { code: 'INVALID_IMAGE_SELECTION', message: '当前任务不在选择图片步骤，请刷新后重试。', retryable: false },
+      };
+    }
+    const sourceImages = task.sourceProduct.mainImages;
+    const selectedUrls = [...new Set(Array.isArray(imageUrls) ? imageUrls : [])]
+      .filter((url) => sourceImages.includes(url))
+      .sort((left, right) => sourceImages.indexOf(left) - sourceImages.indexOf(right))
+      .slice(0, TARGET_REVIEW_IMAGES);
+    if (selectedUrls.length === 0) {
+      return {
+        ok: false,
+        error: { code: 'SOURCE_IMAGES_REQUIRED', message: '至少选择 1 张 1688 商品图片。', retryable: false },
+      };
+    }
+
+    const createdAt = new Date().toISOString();
+    const records: SelectedImageRecord[] = [];
+    let failed = 0;
+    for (const url of selectedUrls) {
+      const image = await downloadImage(url);
+      if (!image) {
+        failed++;
+        continue;
+      }
+      records.push({
+        id: crypto.randomUUID(),
+        taskId: task.id,
+        kind: 'source',
+        sourceReviewId: `source-1688#${sourceImages.indexOf(url)}`,
+        createdAt,
+        url: image.url,
+        width: image.width,
+        height: image.height,
+        blob: image.blob,
+        contentHash: image.contentHash,
+        pHash: image.pHash,
+        order: records.length,
+      });
+    }
+    if (records.length === 0) {
+      return {
+        ok: false,
+        error: { code: 'SOURCE_IMAGE_DOWNLOAD_FAILED', message: '所选 1688 商品图片均下载失败，请重试或重新打开货源页。' },
+      };
+    }
+    const warnings = [...(task.warnings ?? [])];
+    if (failed > 0) warnings.push(`有 ${failed} 张所选 1688 商品图下载失败，已跳过。`);
+    const images = records.map(({
+      blob: _blob, taskId: _taskId, createdAt: _createdAt,
+      contentHash: _contentHash, pHash: _pHash, ...image
+    }) => image);
+    const selected = await transition(task, {
+      type: 'SOURCE_IMAGES_SELECTED',
+      images,
+      reviewCount: task.reviewCount,
+      warnings,
+    }, records);
+    if (!selected.changed) {
+      return {
+        ok: false,
+        error: { code: 'IMAGE_SELECTION_REJECTED', message: selected.reason ?? '图片选择未被接受，请重试。' },
+      };
+    }
+    await advanceTaskLocked(task.id);
+    return { ok: true, data: { selected: records.length, status: selected.task.status } };
   });
 }
 
@@ -214,6 +295,8 @@ async function advanceTaskLocked(taskId: string): Promise<void> {
         task = result.task;
         continue;
       }
+      case 'selecting-images':
+        return;
       case 'collecting-1688-reviews': {
         task = await drive1688ReviewCollection(task);
         return;
@@ -228,6 +311,10 @@ async function advanceTaskLocked(taskId: string): Promise<void> {
       }
       case 'generating-copy': {
         task = await runGeneratingCopy(task);
+        continue;
+      }
+      case 'calculating-price': {
+        task = await runCalculatingPrice(task);
         continue;
       }
       case 'filling-xianyu': {
@@ -430,12 +517,12 @@ async function finishReviewCollection(task: PublishTask, images?: SelectedImageR
 }
 
 async function driveXianyuFill(task: PublishTask): Promise<PublishTask> {
-  // 不用货源主图填补评价图缺口。零图任务仅回填文案与价格。
-  if (task.selectedImages.length > TARGET_REVIEW_IMAGES ||
-      task.selectedImages.some((image) => image.kind === 'source' || image.sourceReviewId === 'source-1688')) {
-    return failTask({ ...task, status: 'collecting-reviews' }, {
+  if (task.selectedImages.length === 0 || task.selectedImages.length > TARGET_REVIEW_IMAGES) {
+    return failTask(task, {
       code: ERRORS.IMAGES_INSUFFICIENT,
-      message: `图片包含货源主图或超过 ${TARGET_REVIEW_IMAGES} 张，请重新采集评价图。`,
+      message: task.selectedImages.length === 0
+        ? '没有可上传的商品图片，请重新选择图片。'
+        : `待上传图片超过 ${TARGET_REVIEW_IMAGES} 张，请重新选择。`,
     });
   }
   const settings = await getSettings();
@@ -552,21 +639,10 @@ export async function sendExecuteStep(tabId: number, task: PublishTask): Promise
 async function runGeneratingCopy(task: PublishTask): Promise<PublishTask> {
   const settings = await getSettings();
   const comparables = Object.values(task.verifiedTaobaoPrices ?? {});
-  const needShipping = task.listingCosts?.shippingCost === undefined && task.sourceProduct.sourceShippingCost === undefined;
-  const needCost = task.listingCosts?.unitCost === undefined && (task.sourceProduct.unitPriceUncertain || !task.sourceProduct.price);
-  if (needShipping || needCost) {
-    task = await refresh1688Pricing(task);
-  }
   const plan = planListingPrice(task.sourceProduct, task.listingCosts, settings, comparables);
   if (plan.error) return failTask(task, plan.error);
   const { pricing } = plan;
-  let tab = await getPublishTab(task.activeTabId);
-  try {
-    tab ??= await chrome.tabs.create({ url: XIANYU_PUBLISH_URL, active: true });
-  } catch {
-    return failTask(task, { code: ERRORS.XIANYU_FORM_NOT_READY, message: '无法打开闲鱼发布页，请重试。' });
-  }
-  const updated = await persist({ ...task, pricing, activeTabId: tab.id, currentStepLabel: '正在计算闲鱼售价和生成文案' });
+  const updated = await persist({ ...task, pricing, currentStepLabel: '正在生成闲鱼发布文案' });
 
   const result = await generateCopy(
     {
@@ -577,7 +653,13 @@ async function runGeneratingCopy(task: PublishTask): Promise<PublishTask> {
     settings,
   );
 
-  const warnings = (updated.warnings ?? []).filter((warning) => !/^(?:未配置模型 API Key|模型(?:调用失败|输出)|利润要求的最低标价)/.test(warning));
+  const warnings = (updated.warnings ?? []).filter((warning) => !/^(?:AI (?:增强未启用|调用失败|输出不合法)|未配置模型 API Key|模型(?:调用失败|输出)|利润要求的最低标价)/.test(warning));
+  if (pricing.unitCostEstimated) {
+    warnings.push(`未能从 1688 确认采购价，已按 ¥${pricing.unitCost.toFixed(2)} 保守估算。`);
+  }
+  if (pricing.shippingEstimated) {
+    warnings.push(`未能从 1688 确认运费，已按 ¥${pricing.shippingCost.toFixed(2)} 估算。`);
+  }
   if (pricing.comparablePrices.length && pricing.comparablePrices.every((price) => price < pricing.minimumPrice)) {
     warnings.push('利润要求的最低标价高于本次采到的所有淘宝同款展示价。');
   }
@@ -592,6 +674,40 @@ async function runGeneratingCopy(task: PublishTask): Promise<PublishTask> {
     usedFallback: result.usedFallback,
   });
   return transitioned.task;
+}
+
+async function runCalculatingPrice(task: PublishTask): Promise<PublishTask> {
+  const settings = await getSettings();
+  let current = task;
+  const comparables = Object.values(current.verifiedTaobaoPrices ?? {});
+  let pricing = current.pricing;
+  if (!pricing || !current.generatedContent || !meetsPriceFloor(current.generatedContent.price, pricing)) {
+    const plan = planListingPrice(current.sourceProduct, current.listingCosts, settings, comparables);
+    if (plan.error) return failTask(current, plan.error);
+    pricing = plan.pricing;
+  }
+  let tab = await getPublishTab(current.activeTabId);
+  try {
+    tab ??= await chrome.tabs.create({ url: XIANYU_PUBLISH_URL, active: true });
+  } catch {
+    return failTask(current, { code: ERRORS.XIANYU_FORM_NOT_READY, message: '无法打开闲鱼发布页，请重试。' });
+  }
+  const finalPrice = current.generatedContent &&
+    meetsPriceFloor(current.generatedContent.price, pricing)
+    ? current.generatedContent.price
+    : pricing.suggestedPrice;
+  const content = current.generatedContent
+    ? { ...current.generatedContent, price: finalPrice }
+    : current.generatedContent;
+  current = await persist({
+    ...current,
+    pricing,
+    generatedContent: content,
+    activeTabId: tab.id,
+    currentStepLabel: '售价已计算，正在准备填写闲鱼发布页',
+  });
+  const result = await transition(current, { type: 'PRICE_CALCULATED', pricing });
+  return result.task;
 }
 
 async function runSavingMapping(task: PublishTask): Promise<PublishTask> {

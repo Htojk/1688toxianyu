@@ -6,6 +6,7 @@ import {
   parsePrice,
   roundPrice,
   validateGeneratedContent,
+  XIANYU_LISTING_TEMPLATES,
 } from '@/shared/validation';
 import type { AppSettings, GeneratedContent } from '@/shared/types';
 
@@ -100,5 +101,16 @@ describe('模型输出校验', () => {
     expect(content.price).toBe(22);
     expect(content.condition).toBeUndefined();
     expect(content.description).not.toMatch(/全新|包邮|退换/);
+  });
+
+  it('内置 10 套通用闲鱼模板，均可替换商品名、规格和售价', () => {
+    expect(XIANYU_LISTING_TEMPLATES).toHaveLength(10);
+    expect(new Set(XIANYU_LISTING_TEMPLATES).size).toBe(10);
+    for (const template of XIANYU_LISTING_TEMPLATES) {
+      expect(template).toContain('{name}');
+      expect(template).toContain('{detail}');
+      expect(template).toContain('{closing}');
+      expect(template.match(/\[售价\]/gu)).toHaveLength(1);
+    }
   });
 });
