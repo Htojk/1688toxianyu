@@ -194,6 +194,8 @@ export interface PublishTask {
   stepDeadline?: number;
   /** 发起任务的 1688 标签页，用于把进度推回页面悬浮状态 */
   sourceTabId?: number;
+  /** 任务自动打开的淘宝/天猫页签，采集完成后统一关闭，避免误关用户自己的页签 */
+  taobaoTabIds?: number[];
   /** 降级提示，例如未配置模型时使用模板文案 */
   warnings?: string[];
   /** 实际采集到的评价数量（含无图评价） */

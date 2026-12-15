@@ -533,6 +533,11 @@ try {
     assert.equal(modelRequests.length, 1);
   }
   const openPublish = panel.getByRole('button', { name: '打开闲鱼标签页' });
+  assert.equal(
+    context.pages().filter((page) => /(?:^|\.)(?:taobao|tmall)\.com$/iu.test(new URL(page.url()).hostname)).length,
+    0,
+    '买家秀采集结束后应关闭任务自动打开的淘宝/天猫页签',
+  );
   if (uploadRetry) {
     await panel.getByText(/XIANYU_UPLOAD_FAILED/).waitFor({ timeout: 85000 });
     await panel.locator('.error-box').getByText(/已确认 4\/9 张/).waitFor();
@@ -617,13 +622,10 @@ try {
     await panel.getByText('第 5 家 · 图搜第 3 页 ·', { exact: true }).waitFor();
   }
   if (delayedReviewDrawer) {
-    const searchResults = context.pages().find((page) => page.url() === `https://s.taobao.com${resultRoute}`);
-    assert.ok(searchResults);
-    assert.equal(await searchResults.evaluate(() => window.salesSortClicks), 1);
-    assert.equal(await searchResults.evaluate(() => window.taobaoClicks), 1);
-    const detail = context.pages().find((page) => page.url() === itemUrl);
-    assert.ok(detail);
-    assert.deepEqual(await detail.evaluate(() => window.reviewStats), { tab: 1, all: 1, photos: 1, scroll: 1 });
+    assert.equal(
+      context.pages().some((page) => /(?:^|\.)(?:taobao|tmall)\.com$/iu.test(new URL(page.url()).hostname)),
+      false,
+    );
     assert.deepEqual(
       [...new Set(task.selectedImages.map(({ taobaoUrl }) => taobaoUrl).filter(Boolean))].sort(),
       [mostSoldUrl, itemUrl].sort(),

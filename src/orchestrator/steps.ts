@@ -459,7 +459,10 @@ async function searchMoreOrFinish(task: PublishTask, images?: SelectedImageRecor
   if (startIndex < 0 && !task.taobaoReviewAttempts?.length && task.tmallFallback?.length) {
     const candidates = task.tmallFallback;
     const result = await transition(task, { type: 'TAOBAO_MATCHED', candidates, match: candidates[0]! });
-    if (result.changed) await advanceTaskLocked(task.id);
+    if (result.changed) {
+      if (result.task.status === 'generating-copy') await closeTaskTaobaoTabs(task);
+      await advanceTaskLocked(task.id);
+    }
     return result.task;
   }
   if (startIndex < 0 || task.taobaoMatch?.isTmall || (task.taobaoReviewAttempts?.length ?? 0) >= MAX_TAOBAO_MERCHANTS ||
@@ -468,6 +471,15 @@ async function searchMoreOrFinish(task: PublishTask, images?: SelectedImageRecor
   }
   const result = await transition(task, { type: 'SEARCH_MORE', startIndex, nextPage }, images);
   return result.changed ? driveTaobaoSearch(result.task) : result.task;
+}
+
+async function closeTaskTaobaoTabs(task: PublishTask): Promise<void> {
+  const tabIds = (task.taobaoTabIds ?? []).filter(
+    (tabId) => tabId !== task.sourceTabId,
+  );
+  if (tabIds.length === 0) return;
+  await Promise.all(tabIds.map((tabId) => chrome.tabs.remove(tabId).catch(() => undefined)));
+  await log('info', `已关闭本任务打开的 ${tabIds.length} 个淘宝/天猫页签`, task.id);
 }
 
 async function finishReviewCollection(task: PublishTask, images?: SelectedImageRecord[]): Promise<PublishTask> {
@@ -489,7 +501,10 @@ async function finishReviewCollection(task: PublishTask, images?: SelectedImageR
     warnings,
     taobaoProductTitle: firstMerchant?.title || task.taobaoProductTitle,
   }, images);
-  if (result.changed) await advanceTaskLocked(task.id);
+  if (result.changed) {
+    await closeTaskTaobaoTabs(task);
+    await advanceTaskLocked(task.id);
+  }
   return result.task;
 }
 
@@ -534,6 +549,11 @@ async function getPublishTab(tabId?: number): Promise<chrome.tabs.Tab | undefine
   return url && isXianyuPublishUrl(url) ? tab : undefined;
 }
 
+function isTaskTaobaoTabUrl(raw: string): boolean {
+  const url = safeParseUrl(raw);
+  return Boolean(url && /(?:^|\.)(?:taobao|tmall)\.com$/iu.test(url.hostname));
+}
+
 async function driveTab(
   task: PublishTask, url: string, timeoutSeconds: number, label: string, savedTab?: chrome.tabs.Tab,
 ): Promise<PublishTask> {
@@ -541,9 +561,13 @@ async function driveTab(
   try {
     const tab = savedTab ?? await chrome.tabs.create({ url, active: true });
     opened = true;
+    const taobaoTabIds = tab.id !== undefined && isTaskTaobaoTabUrl(tab.url || tab.pendingUrl || url)
+      ? [...new Set([...(task.taobaoTabIds ?? []), tab.id])]
+      : task.taobaoTabIds;
     const updated: PublishTask = {
       ...task,
       activeTabId: tab.id,
+      taobaoTabIds,
       stepDeadline: Date.now() + Math.max(30, timeoutSeconds) * 1000 + 15000,
       currentStepLabel: label,
     };
@@ -961,7 +985,10 @@ export async function handleStepResult(
           candidates,
           nextPage,
         });
-        if (result.changed) await advanceTaskLocked(result.task.id);
+        if (result.changed) {
+          if (result.task.status === 'generating-copy') await closeTaskTaobaoTabs(task);
+          await advanceTaskLocked(result.task.id);
+        }
         return { ok: true, data: { advanced: result.changed } };
       }
       case 'collecting-reviews': {
@@ -1114,7 +1141,14 @@ export async function handlePageReady(
     const opener = sender.tab?.openerTabId;
     if (!task && message.site === 'taobao-image-search' && opener !== undefined && url && isTaobaoImageResultsPage(url)) {
       const search = active.find((item) => item.status === 'searching-taobao' && item.activeTabId === opener);
-      if (search) task = await persist({ ...search, activeTabId: tabId, currentStepLabel: '正在读取淘宝图搜结果' });
+      if (search) {
+        task = await persist({
+          ...search,
+          activeTabId: tabId,
+          taobaoTabIds: [...new Set([...(search.taobaoTabIds ?? []), tabId])],
+          currentStepLabel: '正在读取淘宝图搜结果',
+        });
+      }
     }
     if (!task) return { ok: true, instruction: { mode: 'NONE' } };
     if (SITE_BY_STATUS[task.status] !== message.site) return { ok: true, instruction: { mode: 'NONE' } };
@@ -1319,7 +1353,10 @@ export async function selectTaobaoProduct(taskId: string, rawUrl: string): Promi
     const matched = await transition(resumed.task, {
       type: 'TAOBAO_MATCHED', match: { url, title: '', matchType: 'manual' },
     });
-    if (matched.changed) await advanceTaskLocked(taskId);
+    if (matched.changed) {
+      if (matched.task.status === 'generating-copy') await closeTaskTaobaoTabs(resumed.task);
+      await advanceTaskLocked(taskId);
+    }
     return { ok: true };
   });
 }
