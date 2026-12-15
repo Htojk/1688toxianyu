@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Window } from 'happy-dom';
 import { readPublishPreviews, xianyuPublishAdapter } from '@/adapters/xianyu-publish';
+import { findAutoPublishControl } from '@/entrypoints/xianyu-publish.content';
 import { DEFAULT_SETTINGS } from '@/shared/constants';
 
 let win: Window;
@@ -15,7 +16,7 @@ const fill = () => xianyuPublishAdapter.execute({
 
 beforeEach(() => {
   win = new Window({ url: 'https://www.goofish.com/publish' });
-  for (const key of ['window', 'document', 'location', 'HTMLInputElement', 'HTMLTextAreaElement', 'Event', 'InputEvent'] as const) {
+  for (const key of ['window', 'document', 'location', 'HTMLInputElement', 'HTMLTextAreaElement', 'HTMLMetaElement', 'Event', 'InputEvent'] as const) {
     vi.stubGlobal(key, win[key]);
   }
   vi.spyOn(win.Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: InstanceType<typeof win.Element>) {
@@ -70,6 +71,18 @@ describe('闲鱼发布页图片确认', () => {
     await vi.runAllTimersAsync();
     await check;
     expect(getTaskImages).not.toHaveBeenCalled();
+  });
+});
+
+describe('闲鱼自动发布按钮识别', () => {
+  it('只识别可见且可点击的最终发布按钮', () => {
+    win.document.body.innerHTML = `
+      <button type="button">取消</button>
+      <button type="submit" disabled>发布</button>
+      <button type="button" id="publish"><span>确认发布</span></button>
+      <button type="button" hidden>立即发布</button>`;
+    const control = findAutoPublishControl(win.document as unknown as Document);
+    expect(control?.id).toBe('publish');
   });
 });
 

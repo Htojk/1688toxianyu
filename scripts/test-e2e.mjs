@@ -480,8 +480,6 @@ try {
   await button.waitFor();
   assert.equal(await button.count(), 1);
   await button.click();
-  await panel.getByRole('button', { name: '使用所选图片继续', exact: true }).waitFor({ timeout: 30000 });
-  await panel.getByRole('button', { name: '使用所选图片继续', exact: true }).click();
   if (manual) {
     await panel.getByText(/TAOBAO_IMAGE_UPLOAD_UNAVAILABLE/).waitFor({ timeout: 20000 });
     await panel.getByLabel('手动选好同款后，粘贴淘宝或天猫商品链接').fill(itemUrl);

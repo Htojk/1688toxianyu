@@ -4,6 +4,14 @@ import { expectedProfit, meetsPriceFloor, planListingPrice } from '@/shared/pric
 import { parseDisplayedPrice } from '@/shared/validation';
 
 describe('闲鱼单件定价', () => {
+  it('淘宝图搜、买家秀和自动发布默认全部关闭', () => {
+    expect(DEFAULT_SETTINGS.features).toEqual({
+      taobaoSearch: false,
+      buyerShow: false,
+      autoPublish: false,
+    });
+  });
+
   it('按分计算利润，10 元不达标，10.01 元达标', () => {
     const settings = { ...DEFAULT_SETTINGS, defaultShippingCost: 8.06 };
     const { pricing } = planListingPrice({ price: 12.35 }, undefined, settings, [18, 20, 25]);

@@ -89,6 +89,10 @@ export async function recoverActiveTasks(): Promise<void> {
   for (const task of tasks) {
     try {
       if (task.status === 'waiting-confirmation') {
+        if (task.automation?.autoPublish && !task.autoPublishRequested) {
+          void advanceTask(task.id);
+          continue;
+        }
         if (await tabExists(task.activeTabId)) {
           await redeliverToActiveTab(task);
         }

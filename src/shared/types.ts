@@ -163,6 +163,8 @@ export interface PublishTask {
   sourceProduct: SourceProduct;
   /** 启动任务时保存的功能开关，避免任务中途修改设置影响当前流程 */
   automation?: WorkflowFeatures;
+  /** 自动发布开关开启后，记录已经向闲鱼页面发出过点击指令，避免恢复时重复点击 */
+  autoPublishRequested?: boolean;
   taobaoMatch?: TaobaoMatch;
   taobaoCandidates?: TaobaoMatch[];
   /** 只有翻页、换图后仍无淘宝同款才启用。 */
@@ -268,6 +270,7 @@ export interface AppSettings {
 export interface WorkflowFeatures {
   taobaoSearch: boolean;
   buyerShow: boolean;
+  autoPublish: boolean;
 }
 
 export interface TaskSummary {

@@ -34,7 +34,6 @@ export type RuntimeMessage =
   | { type: 'RETRY_TASK'; taskId: string }
   | { type: 'REGENERATE_COPY'; taskId: string; facts: ListingFacts; costs?: ListingCosts }
   | { type: 'SELECT_TAOBAO_PRODUCT'; taskId: string; url: string }
-  | { type: 'SELECT_SOURCE_IMAGES'; taskId: string; imageUrls: string[] }
   | { type: 'MANUAL_COMPLETE_TASK'; taskId: string }
   | { type: 'SUPPLEMENT_MAPPING'; mappingId: string; xianyuUrl: string; xianyuItemId?: string }
   | { type: 'OPEN_SIDE_PANEL' }
@@ -44,6 +43,8 @@ export type RuntimeMessage =
   | { type: 'PING' }
   | { type: 'EXECUTE_STEP'; taskId: string; step: TaskStatus; task: PublishTask }
   | { type: 'WATCH_PUBLISH'; taskId: string }
+  | { type: 'AUTO_PUBLISH_TASK'; taskId: string }
+  | { type: 'AUTO_PUBLISH_CLICKED'; taskId: string }
   | { type: 'TASK_UPDATE'; taskId: string; summary: unknown }
   | { type: 'FETCH_IMAGE'; url: string }
   | { type: 'GET_IMAGE_DATAURL'; imageId: string }

@@ -199,8 +199,22 @@ export function SettingsView() {
             <span className="muted small"> 先采集 1688 用户评价图；开启淘宝图搜时再用淘宝买家秀补缺口。</span>
           </span>
         </label>
+        <label className="field" style={{ display: 'flex', alignItems: 'flex-start', gap: 8 }}>
+          <input
+            type="checkbox"
+            checked={settings.features.autoPublish}
+            onChange={(event) => updateFeature('autoPublish', event.target.checked)}
+            style={{ width: 'auto', marginTop: 2 }}
+          />
+          <span style={{ margin: 0 }}>
+            自动发布闲鱼（默认关闭）
+            <span className="muted small">
+              {' '}开启后填写完成会由插件点击闲鱼发布按钮并继续保存货源映射；关闭时必须由用户手动点击发布。
+            </span>
+          </span>
+        </label>
         <div className="muted small">
-          两个开关默认都关闭。基础流程只使用你在“选择图片”步骤确认的 1688 商品图。
+          三个开关默认都关闭。基础流程会自动选择 1688 商品图，不需要用户确认。
         </div>
       </div>
 

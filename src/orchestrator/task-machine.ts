@@ -180,6 +180,7 @@ export function applyEvent(task: PublishTask, event: TaskEvent, now = new Date()
         taobaoSearchImageUrl: refreshCandidates ? undefined : task.taobaoSearchImageUrl,
         searchStartIndex: refreshCandidates ? undefined : task.searchStartIndex,
         taobaoNextPage: resume === 'searching-taobao' ? undefined : task.taobaoNextPage,
+        autoPublishRequested: undefined,
         activeTabId: !oldPreviewError && (resume === 'filling-xianyu' || resume === 'generating-copy') ? task.activeTabId : undefined,
         stepDeadline: undefined,
         updatedAt: timestamp,

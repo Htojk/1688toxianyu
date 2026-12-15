@@ -79,6 +79,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   features: {
     taobaoSearch: false,
     buyerShow: false,
+    autoPublish: false,
   },
   visionModel: '',
   visionMaxCandidates: 2,

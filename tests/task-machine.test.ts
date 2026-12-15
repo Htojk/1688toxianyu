@@ -18,7 +18,7 @@ function makeTask(overrides: Partial<PublishTask> = {}): PublishTask {
       detailsText: '',
     },
     selectedImages: [],
-    automation: { taobaoSearch: true, buyerShow: true },
+    automation: { taobaoSearch: true, buyerShow: true, autoPublish: false },
     currentStep: 'searching-taobao',
     retryCount: 0,
     ...overrides,
@@ -37,7 +37,7 @@ describe('任务状态机', () => {
   it('基础流程关闭淘宝和买家秀时，选图后直接生成文案，不打开淘宝', () => {
     const source = makeTask({
       status: 'collecting-1688',
-      automation: { taobaoSearch: false, buyerShow: false },
+      automation: { taobaoSearch: false, buyerShow: false, autoPublish: false },
     });
     const imageStep = applyEvent(source, { type: 'SOURCE_COLLECTED' }).task;
     const next = applyEvent(imageStep, {
@@ -58,7 +58,7 @@ describe('任务状态机', () => {
   it('淘宝图搜可选：只开图搜不做买家秀时，核对价格后直接生成文案', () => {
     const task = makeTask({
       status: 'searching-taobao',
-      automation: { taobaoSearch: true, buyerShow: false },
+      automation: { taobaoSearch: true, buyerShow: false, autoPublish: false },
     });
     const next = applyEvent(task, {
       type: 'TAOBAO_MATCHED',
@@ -76,7 +76,7 @@ describe('任务状态机', () => {
   it('只开启买家秀但不开启淘宝时，1688 评价不足也直接进入文案，不强行打开淘宝', () => {
     const task = makeTask({
       status: 'collecting-1688-reviews',
-      automation: { taobaoSearch: false, buyerShow: true },
+      automation: { taobaoSearch: false, buyerShow: true, autoPublish: false },
     });
     const next = applyEvent(task, {
       type: 'SOURCE_REVIEWS_COLLECTED',

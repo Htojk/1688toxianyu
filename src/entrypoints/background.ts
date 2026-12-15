@@ -18,9 +18,9 @@ import {
   handleStepResult,
   handleTabClosed,
   manualCompleteTask,
+  markAutoPublishClicked,
   regenerateCopy,
   retryTask,
-  selectSourceImages,
   selectTaobaoProduct,
   startTask,
   supplementMappingAndSync,
@@ -173,10 +173,10 @@ async function routeMessage(message: RuntimeMessage, sender: chrome.runtime.Mess
       return regenerateCopy(message.taskId, message.facts, message.costs);
     case 'SELECT_TAOBAO_PRODUCT':
       return selectTaobaoProduct(message.taskId, message.url);
-    case 'SELECT_SOURCE_IMAGES':
-      return selectSourceImages(message.taskId, message.imageUrls);
     case 'MANUAL_COMPLETE_TASK':
       return manualCompleteTask(message.taskId);
+    case 'AUTO_PUBLISH_CLICKED':
+      return markAutoPublishClicked(message.taskId);
     case 'SUPPLEMENT_MAPPING':
       return supplementMappingAndSync(message.mappingId, message.xianyuUrl, message.xianyuItemId);
     case 'OPEN_SIDE_PANEL':
@@ -238,6 +238,7 @@ async function routeMessage(message: RuntimeMessage, sender: chrome.runtime.Mess
       return { ok: true, data: { background: true } };
     case 'EXECUTE_STEP':
     case 'WATCH_PUBLISH':
+    case 'AUTO_PUBLISH_TASK':
     case 'TASK_UPDATE':
     case 'SCOUT_SCAN_PAGE':
       return { ok: false, error: { code: 'INVALID_TARGET', message: '该消息只应发送给内容脚本' } };

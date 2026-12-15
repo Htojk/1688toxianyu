@@ -181,7 +181,7 @@ function listingTemplateIndex(name: string): number {
 export const TASK_STATUS_LABELS: Record<TaskStatus, string> = {
   created: '已创建',
   'collecting-1688': '采集 1688 商品',
-  'selecting-images': '选择发布图片',
+  'selecting-images': '自动选择图片',
   'collecting-1688-reviews': '优先采集 1688 评价图',
   'searching-taobao': '淘宝图搜',
   'collecting-reviews': '淘宝买家秀补图',

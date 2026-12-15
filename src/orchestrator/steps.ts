@@ -186,6 +186,7 @@ export async function startTask(
       automation: {
         taobaoSearch: settings.features.taobaoSearch,
         buyerShow: settings.features.buyerShow,
+        autoPublish: settings.features.autoPublish,
       },
       selectedImages: [],
       currentStep: 'collecting-1688',
@@ -200,81 +201,51 @@ export async function startTask(
   });
 }
 
-export async function selectSourceImages(
-  taskId: string,
-  imageUrls: string[],
-): Promise<ApiResponse> {
-  return withOrchestratorLock(async () => {
-    const task = await getTask(taskId);
-    if (!task || task.status !== 'selecting-images') {
-      return {
-        ok: false,
-        error: { code: 'INVALID_IMAGE_SELECTION', message: '当前任务不在选择图片步骤，请刷新后重试。', retryable: false },
-      };
+async function autoSelectSourceImages(task: PublishTask): Promise<PublishTask> {
+  const sourceImages = [...new Set(task.sourceProduct.mainImages)].slice(0, TARGET_REVIEW_IMAGES);
+  if (sourceImages.length === 0) {
+    return failTask(task, { code: 'SOURCE_IMAGES_REQUIRED', message: '1688 商品没有可用的发布图片。' });
+  }
+  const createdAt = new Date().toISOString();
+  const records: SelectedImageRecord[] = [];
+  let failed = 0;
+  for (const url of sourceImages) {
+    const image = await downloadImage(url);
+    if (!image) {
+      failed++;
+      continue;
     }
-    const sourceImages = task.sourceProduct.mainImages;
-    const selectedUrls = [...new Set(Array.isArray(imageUrls) ? imageUrls : [])]
-      .filter((url) => sourceImages.includes(url))
-      .sort((left, right) => sourceImages.indexOf(left) - sourceImages.indexOf(right))
-      .slice(0, TARGET_REVIEW_IMAGES);
-    if (selectedUrls.length === 0) {
-      return {
-        ok: false,
-        error: { code: 'SOURCE_IMAGES_REQUIRED', message: '至少选择 1 张 1688 商品图片。', retryable: false },
-      };
-    }
-
-    const createdAt = new Date().toISOString();
-    const records: SelectedImageRecord[] = [];
-    let failed = 0;
-    for (const url of selectedUrls) {
-      const image = await downloadImage(url);
-      if (!image) {
-        failed++;
-        continue;
-      }
-      records.push({
-        id: crypto.randomUUID(),
-        taskId: task.id,
-        kind: 'source',
-        sourceReviewId: `source-1688#${sourceImages.indexOf(url)}`,
-        createdAt,
-        url: image.url,
-        width: image.width,
-        height: image.height,
-        blob: image.blob,
-        contentHash: image.contentHash,
-        pHash: image.pHash,
-        order: records.length,
-      });
-    }
-    if (records.length === 0) {
-      return {
-        ok: false,
-        error: { code: 'SOURCE_IMAGE_DOWNLOAD_FAILED', message: '所选 1688 商品图片均下载失败，请重试或重新打开货源页。' },
-      };
-    }
-    const warnings = [...(task.warnings ?? [])];
-    if (failed > 0) warnings.push(`有 ${failed} 张所选 1688 商品图下载失败，已跳过。`);
-    const images = records.map(({
-      blob: _blob, taskId: _taskId, createdAt: _createdAt,
-      contentHash: _contentHash, pHash: _pHash, ...image
-    }) => image);
-    const selected = await transition(task, {
-      type: 'SOURCE_IMAGES_SELECTED',
-      images,
-      reviewCount: task.reviewCount,
-      warnings,
-    }, records);
-    if (!selected.changed) {
-      return {
-        ok: false,
-        error: { code: 'IMAGE_SELECTION_REJECTED', message: selected.reason ?? '图片选择未被接受，请重试。' },
-      };
-    }
-    await advanceTaskLocked(task.id);
-    return { ok: true, data: { selected: records.length, status: selected.task.status } };
-  });
+    records.push({
+      id: crypto.randomUUID(),
+      taskId: task.id,
+      kind: 'source',
+      sourceReviewId: `source-1688#${task.sourceProduct.mainImages.indexOf(url)}`,
+      createdAt,
+      url: image.url,
+      width: image.width,
+      height: image.height,
+      blob: image.blob,
+      contentHash: image.contentHash,
+      pHash: image.pHash,
+      order: records.length,
+    });
+  }
+  if (records.length === 0) {
+    return failTask(task, { code: 'SOURCE_IMAGE_DOWNLOAD_FAILED', message: '1688 商品主图全部下载失败，请重试。' });
+  }
+  const warnings = [...(task.warnings ?? [])];
+  if (failed > 0) warnings.push(`有 ${failed} 张 1688 商品图下载失败，已自动跳过。`);
+  const images = records.map(({
+    blob: _blob, taskId: _taskId, createdAt: _createdAt,
+    contentHash: _contentHash, pHash: _pHash, ...image
+  }) => image);
+  const selected = await transition(task, {
+    type: 'SOURCE_IMAGES_SELECTED',
+    images,
+    reviewCount: task.reviewCount,
+    warnings,
+  }, records);
+  return selected.task;
 }
 
 /** 对外入口：加锁后推进 */
@@ -295,8 +266,10 @@ async function advanceTaskLocked(taskId: string): Promise<void> {
         task = result.task;
         continue;
       }
-      case 'selecting-images':
-        return;
+      case 'selecting-images': {
+        task = await autoSelectSourceImages(task);
+        continue;
+      }
       case 'collecting-1688-reviews': {
         task = await drive1688ReviewCollection(task);
         return;
@@ -325,8 +298,12 @@ async function advanceTaskLocked(taskId: string): Promise<void> {
         task = await driveXianyuFill(task);
         return;
       }
-      case 'waiting-confirmation':
+      case 'waiting-confirmation': {
+        if (task.automation?.autoPublish && !task.autoPublishRequested) {
+          task = await driveAutoPublish(task);
+        }
         return;
+      }
       case 'saving-mapping': {
         task = await runSavingMapping(task);
         continue;
@@ -736,6 +713,49 @@ async function runSavingMapping(task: PublishTask): Promise<PublishTask> {
   const withMapping: PublishTask = { ...task, mappingId };
   const transitioned = await transition(withMapping, { type: 'MAPPING_SAVED', mappingId });
   return transitioned.task;
+}
+
+async function driveAutoPublish(task: PublishTask): Promise<PublishTask> {
+  if (task.activeTabId === undefined) {
+    return failTask(task, {
+      code: ERRORS.XIANYU_FORM_NOT_READY,
+      message: '自动发布缺少当前闲鱼发布页，请重试填写步骤。',
+    });
+  }
+  const response = await sendTabMessage<{ clicked: true }>(task.activeTabId, {
+    type: 'AUTO_PUBLISH_TASK',
+    taskId: task.id,
+  });
+  if (!response.ok) {
+    const current = await getTask(task.id);
+    if (current?.status === 'waiting-confirmation' && current.autoPublishRequested) return current;
+    return failTask(task, {
+      code: response.error.code || 'XIANYU_AUTO_PUBLISH_FAILED',
+      message: response.error.message || '自动发布失败，请检查闲鱼页面后重试。',
+      detail: response.error.detail,
+    });
+  }
+  return persist({
+    ...task,
+    autoPublishRequested: true,
+    currentStepLabel: '自动发布已点击，正在等待闲鱼返回商品链接',
+  });
+}
+
+export async function markAutoPublishClicked(taskId: string): Promise<ApiResponse> {
+  const task = await getTask(taskId);
+  if (!task || task.status !== 'waiting-confirmation' || task.automation?.autoPublish !== true) {
+    return {
+      ok: false,
+      error: { code: 'AUTO_PUBLISH_NOT_ALLOWED', message: '当前任务未开启自动发布或不在等待确认阶段。', retryable: false },
+    };
+  }
+  const saved = await persist({
+    ...task,
+    autoPublishRequested: true,
+    currentStepLabel: '自动发布已点击，正在等待闲鱼返回商品链接',
+  });
+  return { ok: true, data: summarizeTask(saved) };
 }
 
 export async function failTask(
@@ -1185,8 +1205,11 @@ export async function handleListingPublished(
   if (message.method !== 'manual') {
     const task = await getTask(taskId);
     if (task?.status === 'completed') return { ok: true, data: { duplicated: true } };
-    if (senderTabId === undefined || task?.activeTabId !== senderTabId || !message.xianyuUrl ||
-        !isXianyuItemUrl(message.xianyuUrl)) {
+    const autoPublishResult = task?.automation?.autoPublish === true && task.autoPublishRequested === true;
+    if (!autoPublishResult && (senderTabId === undefined || task?.activeTabId !== senderTabId)) {
+      return { ok: false, error: { code: 'PUBLISH_RESULT_MISMATCH', message: '发布结果与当前闲鱼任务标签页不匹配' } };
+    }
+    if (!message.xianyuUrl || !isXianyuItemUrl(message.xianyuUrl)) {
       return { ok: false, error: { code: 'PUBLISH_RESULT_MISMATCH', message: '发布结果与当前闲鱼任务标签页不匹配' } };
     }
   }

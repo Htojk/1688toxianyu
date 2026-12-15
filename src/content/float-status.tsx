@@ -155,7 +155,7 @@ export function PublishWidget() {
       <button type="button" className="xy-primary" disabled={ui.disabled} onClick={handleStart}>
         {ui.disabled ? '任务进行中…' : ui.phase === 'error' ? '重试铺货' : '铺货至闲鱼'}
       </button>
-      <div className="xy-tip">最终发布需要你在闲鱼页面人工确认，插件不会自动点击发布。</div>
+      <div className="xy-tip">自动发布默认关闭；开启后填写完成会自动点击发布，关闭时仍需人工确认。</div>
     </div>
   );
 }

@@ -25,14 +25,14 @@ const EMPTY_LISTING_FACTS: ListingFacts = { condition: '', quantity: '', reason:
 
 const STEP_DESCRIPTIONS: Record<string, string> = {
   'collecting-1688': '提取标题、价格、SKU、主图和来源链接',
-  'selecting-images': '确认要上传的 1688 商品图，最多 9 张',
+  'selecting-images': '自动读取并选择 1688 主图，最多 9 张，无需人工确认',
   'collecting-1688-reviews': '优先读取 1688 详情页的用户评价真实图片，够数后不再去淘宝找图',
   'searching-taobao': '优先按销量逐家查淘宝店，翻页和换图后仍无淘宝同款才用天猫备选',
   'collecting-reviews': `只补 1688 评价图不足的部分；跨店去重并尽量凑齐 ${TARGET_REVIEW_IMAGES} 张，最多查 ${MAX_TAOBAO_MERCHANTS} 家`,
   'generating-copy': '用户配置 AI 时增强生成；否则从 10 套内置闲鱼模板自动生成',
   'calculating-price': '按 1688 自动采集的最高采购价和运费计算闲鱼售价',
   'filling-xianyu': '上传图片并填写闲鱼发布表单',
-  'waiting-confirmation': '请人工检查后点击闲鱼发布按钮（插件不会自动发布）',
+  'waiting-confirmation': '自动发布开启时由插件点击发布；关闭时等待用户手动确认',
   'saving-mapping': '捕获闲鱼商品链接并写入货源映射',
   completed: '铺货完成，可长期按闲鱼链接查询 1688 货源',
 };
@@ -68,7 +68,6 @@ export function ProgressView({ onOpenMappings }: ProgressViewProps) {
   const [listingFacts, setListingFacts] = useState<ListingFacts>(EMPTY_LISTING_FACTS);
   const [unitCostText, setUnitCostText] = useState('');
   const [shippingCostText, setShippingCostText] = useState('');
-  const [sourceImageUrls, setSourceImageUrls] = useState<string[]>([]);
   const [notice, setNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -139,20 +138,6 @@ export function ProgressView({ onOpenMappings }: ProgressViewProps) {
     };
   }, [summary?.id, summary?.imageCount]);
 
-  useEffect(() => {
-    if (!task || task.status !== 'selecting-images') {
-      setSourceImageUrls([]);
-      return;
-    }
-    const chosen = task.selectedImages
-      .filter((image) => image.kind === 'source')
-      .map((image) => image.url);
-    setSourceImageUrls(
-      chosen.length > 0
-        ? chosen
-        : task.sourceProduct.mainImages.slice(0, Math.min(6, TARGET_REVIEW_IMAGES)),
-    );
-  }, [task?.id, task?.status]);
 
   const runAction = async (fn: () => Promise<ApiResponse>, successText?: string) => {
     setBusy(true);
@@ -180,27 +165,6 @@ export function ProgressView({ onOpenMappings }: ProgressViewProps) {
     void runAction(() => sendRuntimeMessage({ type: 'CANCEL_TASK', taskId: summary.id }), '任务已取消');
   };
 
-  const toggleSourceImage = (url: string) => {
-    if (!task) return;
-    setSourceImageUrls((current) => {
-      const next = current.includes(url)
-        ? current.filter((entry) => entry !== url)
-        : [...current, url].slice(0, TARGET_REVIEW_IMAGES);
-      return task.sourceProduct.mainImages.filter((entry) => next.includes(entry));
-    });
-  };
-
-  const confirmSourceImages = () => {
-    if (!summary || sourceImageUrls.length === 0) return;
-    void runAction(
-      () => sendRuntimeMessage({
-        type: 'SELECT_SOURCE_IMAGES',
-        taskId: summary.id,
-        imageUrls: sourceImageUrls,
-      }),
-      '已保存图片选择，正在继续铺货',
-    );
-  };
 
   const submitManualLink = () => {
     if (!summary) return;
@@ -365,43 +329,6 @@ export function ProgressView({ onOpenMappings }: ProgressViewProps) {
         )}
       </div>
 
-      {summary.status === 'selecting-images' && task?.id === summary.id && (
-        <div className="card">
-          <h3>选择发布图片</h3>
-          <div className="muted small" style={{ marginBottom: 8 }}>
-            从 1688 商品图中确认要上传到闲鱼的图片，最多 {TARGET_REVIEW_IMAGES} 张。后续开启买家秀时，只会用真实评价图补足剩余位置。
-          </div>
-          <div className="source-image-choice-grid">
-            {task.sourceProduct.mainImages.map((url, index) => {
-              const selected = sourceImageUrls.includes(url);
-              return (
-                <label key={url} className={`source-image-choice ${selected ? 'selected' : ''}`}>
-                  <input
-                    type="checkbox"
-                    checked={selected}
-                    onChange={() => toggleSourceImage(url)}
-                  />
-                  <img src={url} alt={`1688 商品图 ${index + 1}`} />
-                  <span>图 {index + 1}</span>
-                </label>
-              );
-            })}
-          </div>
-          <div className="row" style={{ marginTop: 10 }}>
-            <span className="muted small">已选 {sourceImageUrls.length} 张</span>
-            <div className="spacer" />
-            <button
-              type="button"
-              className="btn primary"
-              disabled={busy || sourceImageUrls.length === 0}
-              onClick={confirmSourceImages}
-            >
-              使用所选图片继续
-            </button>
-          </div>
-        </div>
-      )}
-
       {summary.status === 'failed' && (
         <div className="card">
           <div className="error-box">
@@ -451,12 +378,13 @@ export function ProgressView({ onOpenMappings }: ProgressViewProps) {
 
       {(summary.status === 'waiting-confirmation' || summary.status === 'completed') && (
         <div className="card">
-          <h3>发布确认</h3>
+          <h3>{summary.automation?.autoPublish ? '自动发布中' : '发布确认'}</h3>
           {summary.status === 'waiting-confirmation' ? (
             <>
               <div className="muted small" style={{ marginBottom: 8 }}>
-                闲鱼发布页已自动填写完成。请切换到闲鱼标签页检查图片、价格和文案，然后手动点击「发布」。
-                插件不会自动点击发布按钮。
+                {summary.automation?.autoPublish
+                  ? '自动发布开关已开启，插件正在点击闲鱼发布按钮并等待发布结果。'
+                  : '闲鱼发布页已自动填写完成。请切换到闲鱼标签页检查图片、价格和文案，然后手动点击「发布」。'}
               </div>
               {!pricing && <div className="warning-box">这份旧草稿缺少成本和运费核算。补充金额后可重新定价。</div>}
               {pricing && content && (

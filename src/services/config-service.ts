@@ -13,6 +13,7 @@ function mergeSettings(stored: Partial<AppSettings> | undefined): AppSettings {
     features: {
       taobaoSearch: value.features?.taobaoSearch === true,
       buyerShow: value.features?.buyerShow === true,
+      autoPublish: value.features?.autoPublish === true,
     },
   };
 }
@@ -38,6 +39,7 @@ export async function saveSettings(patch: Partial<AppSettings>): Promise<AppSett
     features: {
       taobaoSearch: (patch.features ?? current.features).taobaoSearch,
       buyerShow: (patch.features ?? current.features).buyerShow,
+      autoPublish: (patch.features ?? current.features).autoPublish,
     },
   };
   await chrome.storage.local.set({ [STORAGE_KEYS.settings]: merged });
